@@ -1,0 +1,1302 @@
+\documentclass[11pt]{article}
+
+% ---------- Packages ----------
+\usepackage[margin=1in]{geometry}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{enumitem}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{positioning, arrows.meta, fit, backgrounds, calc, shapes.multipart, shapes.geometric}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{listings}
+\usepackage{parskip}
+\usepackage{caption}
+\sloppy
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!50!black,
+  citecolor=blue!50!black,
+  urlcolor=blue!50!black,
+  pdftitle={The Local Bugle -- Design Document},
+  pdfauthor={Polar}
+}
+
+\definecolor{boxfill}{RGB}{235,242,250}
+\definecolor{boxline}{RGB}{70,110,160}
+\definecolor{actorfill}{RGB}{245,245,245}
+\definecolor{ucfill}{RGB}{250,244,230}
+\definecolor{ucline}{RGB}{160,120,40}
+
+\lstdefinestyle{plain}{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  columns=fullflexible,
+  frame=single,
+  backgroundcolor=\color{boxfill!40},
+}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+
+\titleformat{\section}{\Large\bfseries}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\large\bfseries}{\thesubsection}{0.6em}{}
+\titleformat{\subsubsection}{\normalsize\bfseries\itshape}{\thesubsubsection}{0.6em}{}
+
+\newcommand{\docTitle}{The Local Bugle}
+\newcommand{\docVersion}{0.1}
+
+\setlength{\headheight}{14pt}
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0.6pt}
+\fancyhead[L]{\docTitle\ Design Document}
+\fancyhead[R]{v.\docVersion}
+\fancyfoot[L]{CSci-style Design Document}
+\fancyfoot[R]{\thepage}
+
+% ---------- UML-ish class box helper ----------
+\newcommand{\classbox}[4]{
+  \node[rectangle split, rectangle split parts=3, draw=boxline, thick,
+        rectangle split part fill={boxline!25,boxfill,white},
+        text width=4.1cm, font=\scriptsize, align=left, rounded corners=1pt]
+        (#2) {
+    \textbf{\centering #1}
+    \nodepart{two} #3
+    \nodepart{three} #4
+  };
+}
+
+% ---------- Use-case diagram helpers ----------
+\newcommand{\actorfig}[3]{
+  % #1 = node name (usable as an anchor for \draw), #2 = position, #3 = label
+  \node[inner sep=0, outer sep=0] (#1) at (#2) {};
+  \node[font=\tiny, align=center, below=0.08cm of #1] {#3};
+  \draw[thick] ($(#1)+(0,0.95)$) circle (0.16);
+  \draw[thick] ($(#1)+(0,0.79)$) -- ($(#1)+(0,0.3)$);
+  \draw[thick] ($(#1)+(-0.26,0.63)$) -- ($(#1)+(0.26,0.63)$);
+  \draw[thick] ($(#1)+(0,0.3)$) -- ($(#1)+(-0.22,-0.05)$);
+  \draw[thick] ($(#1)+(0,0.3)$) -- ($(#1)+(0.22,-0.05)$);
+}
+\newcommand{\uc}[3]{
+  \node[draw=ucline, thick, fill=ucfill, ellipse, text width=2.5cm, align=center, font=\scriptsize, minimum height=1.05cm] (#1) at (#2) {#3};
+}
+
+\begin{document}
+
+% ======================================================================
+% Title Page
+% ======================================================================
+\begin{titlepage}
+\thispagestyle{empty}
+\begin{center}
+\vspace*{2cm}
+{\Huge\bfseries The Local Bugle}\\[0.4cm]
+{\huge Design Document}\\[2cm]
+
+\begin{tabular}{rp{8cm}}
+\textbf{Authors:} & Polar (polarstingray.dev) \\[0.3cm]
+\textbf{Based on:} & \textit{System Requirements Specification (SRS) --- E-Paper
+  Generator (``The Local Bugle'')}, Nov 28, 2026 \\[0.3cm]
+\textbf{Version:} & \docVersion\ (Draft) \\[0.3cm]
+\textbf{Date:} & November 28, 2026 \\
+\end{tabular}
+
+\vfill
+
+\begin{minipage}{0.85\textwidth}
+\small\itshape
+The purpose of this document is to describe the design of The Local Bugle, a
+self-hosted daemon that turns a user's configured interests into a personalized,
+newspaper-styled PDF/EPUB publication. It is written to be a sufficient basis for
+implementation on its own: a reader should be able to start writing the system's
+modules directly from the class descriptions, interfaces, and scenarios given
+here, without re-deriving decisions already made in the requirements document.
+\end{minipage}
+\end{center}
+\end{titlepage}
+
+\newpage
+\thispagestyle{empty}
+\tableofcontents
+\newpage
+
+% ======================================================================
+\section{Introduction}
+
+\subsection{Purpose}
+This document specifies the software design of The Local Bugle, a self-hosted,
+continuously-running daemon that compiles a user's dynamic interests into a
+personalized, newspaper-styled publication on a configurable interval. The
+intended audience is anyone implementing, extending, or reviewing the system ---
+starting with the author, who intends to build directly from this document. The
+layout follows a standard design-document structure: a use-case model of who and
+what the system interacts with, an overview of its architecture and environment,
+its interfaces and data stores, its class-level structural design, its dynamic
+behavior under representative scenarios, and its non-functional requirements.
+
+\subsection{System Overview}
+The Local Bugle is a Docker-deployed, single-user, self-hosted application. Once
+configured, it runs unattended: it continuously tracks a dynamic interests list
+pulled from the user's own media and reading habits, periodically discovers
+recent articles relevant to those interests, assembles them into a
+newspaper-styled PDF and EPUB, and delivers the result to the user's reading
+apps before they wake. ``E-paper'' describes the finished publication's visual
+style, not a requirement to target e-ink hardware; output is optimized for an
+iPad or phone.
+
+The system is organized as seven cooperating subsystems behind a single daemon
+facade: Interest Management, Discovery \& Relevance, Composition, Assembly,
+Export \& Delivery, Retention \& Archival, and Persistence/Privacy/Observability,
+with Scheduling threaded through all of them. A generation run walks these in a
+fixed pipeline order, exactly as described in the requirements document's
+embedded pipeline figure (Req.\ \S7).
+
+\subsection{Design Objectives}
+This design addresses the full functional scope of the requirements document:
+configurable generation scheduling and a per-run timeout; four pluggable interest
+sources (Plex, Kavita, RSS/Atom, a static topic file) with user-configurable
+retention; web-search-based article discovery with a budget-bounded,
+semantic-plus-LLM relevance pipeline; partial-AI chapter composition mixing
+summarization and verbatim excerpt; three pluggable export destinations (Kavita
+via OPDS, Calibre, email) with a bounded retry policy; configurable paper
+retention with archival instead of deletion, and independent per-destination
+retention; a single-action data-erasure control; a swappable LLM backend with a
+hard spend ceiling; and ntfy notifications on success and exhausted failure.
+
+It deliberately does \emph{not} address: email as an interest source, a generic
+plugin-style connector framework for arbitrary services, multi-user
+authentication, backup/restore tooling, or multi-architecture container images
+--- all explicit Future Considerations in the requirements document (Req.\
+\S12) and restated as non-goals in Section~\ref{sec:scope}. The design keeps the
+seams those items would touch --- \texttt{InterestSource}, the export and search
+provider abstractions, and the configuration/persistence layer --- narrow for
+exactly that reason (Section~\ref{sec:nfr}).
+
+On the non-functional side, this design addresses the SRS's Unwanted Behaviors
+\& Restraints (host-data privacy and security, AI context minimization,
+credential scoping; Req.\ \S5) and its homelab-oriented non-functional
+requirements (resource footprint, logging conventions, secrets handling, ease of
+setup; Req.\ \S6), detailed in Section~\ref{sec:nfr}.
+
+\subsection{References}
+\begin{itemize}[nosep]
+  \item \textit{System Requirements Specification (SRS) --- E-Paper Generator
+        (``The Local Bugle'')}, Nov 28, 2026. This design follows that document's
+        section numbering where it is useful to cross-reference a specific
+        requirement (e.g.\ ``Req.\ \S9'' refers to its AI/Relevance \&
+        Summarization Pipeline section).
+  \item SearXNG documentation (self-hosted metasearch aggregator) and the Brave
+        Search API, as candidate article-discovery providers (Req.\ \S9).
+  \item Kavita's OPDS endpoint documentation, as both an interest-source and an
+        export-destination integration point (Req.\ \S8.2, \S10).
+\end{itemize}
+
+\subsection{Definitions, Acronyms, and Abbreviations}
+\begin{longtable}{@{}p{3.2cm}p{11.3cm}@{}}
+\toprule
+\textbf{Term} & \textbf{Definition} \\
+\midrule
+\endhead
+Interest & A topic signal, pulled from a configured source or typed by the user,
+  that the system tries to find articles about. \\
+Interest source & One of the four pluggable providers of interests: Plex,
+  Kavita, RSS/Atom feeds, or a static text file. \\
+Generation run & One execution of the full pipeline: poll interests, discover
+  articles, score relevance, compose chapters, assemble the paper, export it,
+  and archive expired papers. \\
+Chapter & One section of the generated paper, built from a summary and/or
+  excerpt of one article judged relevant to an interest. \\
+Relevance engine & The semantic-plus-LLM-judged scoring step that decides which
+  discovered articles are worth turning into chapters. \\
+AI budget & A configured token/cost ceiling, per run or per period, that bounds
+  all LLM usage during a run. \\
+Export destination & One of the three pluggable delivery targets for a
+  generated paper: Kavita (OPDS), Calibre, or email (SMTP). \\
+Archive & Where expired generated papers are moved (batched and compressed)
+  instead of being deleted. \\
+Daemon & The single, continuously-running process that owns the scheduler and
+  every subsystem; the system's one long-lived entry point. \\
+Self-hosted & Deployed and operated entirely by the user on their own hardware
+  (a homelab server, NAS, or mini-PC), with no required external service beyond
+  the configured LLM backend and notification channel. \\
+\bottomrule
+\end{longtable}
+
+% ======================================================================
+\section{Use Case Model}
+\label{sec:usecases}
+
+\subsection{Actors}
+The system has one human actor and several external systems it integrates with.
+Per Req.\ \S2.1, the single human actor is both the end user (reads the
+generated papers) and the de facto administrator (configures everything,
+including system-wide settings); this design does not distinguish the two roles
+in code, matching the SRS's deferral of a multi-user/role model to Future
+Considerations.
+
+\begin{itemize}[nosep]
+  \item \textbf{User/Administrator} (primary) --- configures interests, the
+        generation schedule, export destinations, retention policy, and AI/budget
+        settings; reads the generated papers; may request data erasure.
+  \item \textbf{Scheduler Clock} (secondary, internal) --- the timer that fires a
+        generation run on the user's configured interval; modeled as an actor
+        because it, not the user, usually initiates \textsc{Generate Paper}.
+  \item \textbf{Plex}, \textbf{Kavita}, \textbf{RSS/Atom Feed} (secondary,
+        external) --- interest sources polled for signal. Kavita is also an
+        export destination.
+  \item \textbf{Search Provider} (secondary, external) --- SearXNG or the Brave
+        Search API; supplies article candidates for a given interest.
+  \item \textbf{LLM Backend} (secondary, external) --- Claude via API (including
+        Claude Code) or any OpenAI-API-compatible endpoint; supplies relevance
+        judgments and chapter summarization.
+  \item \textbf{Calibre-Web / COPS}, \textbf{SMTP Server} (secondary, external)
+        --- export destinations, alongside Kavita.
+  \item \textbf{ntfy} (secondary, external) --- the notification channel.
+\end{itemize}
+
+\subsection{Use Case Diagram}
+Figure~\ref{fig:usecase} shows the full use-case model. The configuration use
+cases are actor-initiated and independent of each other. \textsc{Generate Paper}
+is initiated by the Scheduler Clock (Req.\ \S1's ``configurable interval''), not
+by the user directly, and \texttt{<<include>>}s the fixed pipeline steps every
+run performs; each included step is also where a specific secondary actor is
+involved. \textsc{Notify on Completion} and \textsc{Erase All My Data} are the
+two use cases Req.\ \S3.7 and \S3.3 call out as user-visible guarantees
+independent of any one pipeline step.
+
+\begin{figure}[p]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[>=Stealth, thick]
+
+% System boundary
+\node[draw=boxline, thick, rounded corners=3pt, minimum width=31.5cm,
+      minimum height=22.5cm, anchor=north] (boundary) at (14,0) {};
+\node[font=\bfseries\normalsize, anchor=north] at (14,0.3) {The Local Bugle};
+
+% Primary actor
+\actorfig{user}{-3.5,-12.5}{User /\\Administrator}
+
+% Secondary external actors
+\actorfig{clock}{-3.5,-9.0}{Scheduler\\Clock}
+\actorfig{plex}{33.0,-9.8}{Plex}
+\actorfig{kavitaA}{33.0,-11.5}{Kavita}
+\actorfig{rss}{33.0,-13.2}{RSS/Atom\\Feed}
+\actorfig{search}{33.0,-14.9}{Search\\Provider}
+\actorfig{llm}{33.0,-16.6}{LLM\\Backend}
+\actorfig{calibre}{33.0,-18.3}{Calibre-Web\\/ COPS}
+\actorfig{smtp}{33.0,-20.0}{SMTP\\Server}
+\actorfig{ntfy}{33.0,-21.7}{ntfy}
+
+% Configuration use cases (actor-initiated, independent)
+\uc{ucInterests}{5.0,-1.6}{Configure\\Interest Sources}
+\uc{ucSchedule}{14.0,-1.6}{Configure Schedule\\\& Timeout}
+\uc{ucExports}{23.0,-1.6}{Configure Export\\Destinations}
+\uc{ucBudget}{5.0,-4.4}{Configure AI\\Backend \& Budget}
+\uc{ucRetention}{14.0,-4.4}{Configure Retention\\\& Archival}
+\uc{ucLogs}{23.0,-4.4}{Review\\System Logs}
+
+% Core pipeline use case + includes
+\uc{ucGenerate}{14.0,-7.6}{Generate Paper}
+\uc{ucPoll}{2.0,-12.0}{Poll Interest\\Sources}
+\uc{ucDiscover}{11.0,-12.0}{Discover\\Articles}
+\uc{ucScore}{19.0,-12.0}{Score\\Relevance}
+\uc{ucCompose}{26.5,-12.0}{Compose\\Chapters}
+\uc{ucAssemble}{2.0,-16.0}{Assemble Paper\\(PDF/EPUB)}
+\uc{ucExport}{9.5,-16.0}{Export Paper}
+\uc{ucArchive}{17.0,-16.0}{Archive Expired\\Papers}
+\uc{ucNotify}{25.0,-16.0}{Notify on\\Completion}
+
+% Other direct use cases
+\uc{ucRead}{6.5,-20.0}{Read Generated\\Paper}
+\uc{ucErase}{17.0,-20.0}{Erase All\\My Data}
+
+% User associations
+\draw (user) -- (ucInterests);
+\draw (user) -- (ucSchedule);
+\draw (user) -- (ucExports);
+\draw (user) -- (ucBudget);
+\draw (user) -- (ucRetention);
+\draw (user) -- (ucLogs);
+\draw (user) -- (ucRead);
+\draw (user) -- (ucErase);
+\draw (user) -- (ucNotify);
+
+% Scheduler triggers generation
+\draw (clock) -- (ucGenerate);
+
+% Includes from Generate Paper
+\draw[dashed, ->] (ucGenerate) -- (ucPoll) node[pos=0.78, above, font=\scriptsize, sloped] {\texttt{<<include>>}};
+\draw[dashed, ->] (ucGenerate) -- (ucDiscover) node[pos=0.78, above, font=\scriptsize, sloped] {\texttt{<<include>>}};
+\draw[dashed, ->] (ucGenerate) -- (ucScore) node[pos=0.78, above, font=\scriptsize, sloped] {\texttt{<<include>>}};
+\draw[dashed, ->] (ucGenerate) -- (ucCompose) node[pos=0.78, above, font=\scriptsize, sloped] {\texttt{<<include>>}};
+\draw[dashed, ->] (ucGenerate) -- (ucAssemble) node[pos=0.65, left, font=\scriptsize] {\texttt{<<include>>}};
+\draw[dashed, ->] (ucGenerate) -- (ucExport) node[pos=0.65, left, font=\scriptsize] {\texttt{<<include>>}};
+\draw[dashed, ->] (ucGenerate) -- (ucArchive) node[pos=0.65, right, font=\scriptsize] {\texttt{<<include>>}};
+\draw[dashed, ->] (ucGenerate) -- (ucNotify) node[pos=0.65, right, font=\scriptsize] {\texttt{<<include>>}};
+
+% Secondary actor associations
+\draw (plex) -- (ucPoll);
+\draw (kavitaA) -- (ucPoll);
+\draw (rss) -- (ucPoll);
+\draw (search) -- (ucDiscover);
+\draw (llm) -- (ucScore);
+\draw (llm) -- (ucCompose);
+\draw (kavitaA) -- (ucExport);
+\draw (calibre) -- (ucExport);
+\draw (smtp) -- (ucExport);
+\draw (ntfy) -- (ucNotify);
+\draw (kavitaA) -- (ucRead);
+\draw (calibre) -- (ucRead);
+\draw (smtp) -- (ucRead);
+
+\end{tikzpicture}%
+}
+\caption{Use case diagram for The Local Bugle.}
+\label{fig:usecase}
+\end{figure}
+
+\subsection{Use Case Summaries}
+Only the use cases whose behavior is non-obvious from Figure~\ref{fig:usecase}
+are summarized here; the configuration use cases are straightforward CRUD over
+the settings described in Section~\ref{sec:data-stores}.
+
+\begin{itemize}[nosep]
+  \item \textbf{Generate Paper}: fired by the Scheduler Clock on the
+        user's configured interval (Req.\ \S1), or aborted partway through if it
+        exceeds the configured generation timeout (Req.\ \S1, \S4). Its included
+        steps are described as the Generation subsystem's pipeline in
+        Section~\ref{sssec:generation-arch} and walked through in
+        Scenario~1 (Section~\ref{sec:dynamic}).
+  \item \textbf{Erase All My Data}: a single user action that removes interests,
+        settings, generated-paper history, and the account's own record in one
+        step (Req.\ \S3.3); see Section~\ref{ssec:erasure-class}.
+  \item \textbf{Review System Logs}: lets the user see operational history that
+        is not otherwise surfaced in the UI, most notably which interests were
+        dropped on expiry and why an export destination stopped retrying
+        (Req.\ \S3.2, \S3.4).
+\end{itemize}
+
+% ======================================================================
+\section{Design Overview}
+
+\subsection{Introduction}
+The Local Bugle is designed as an object-oriented system organized around a
+small set of cooperating subsystems behind a single facade (the
+\texttt{PaperGeneratorDaemon} class, Section~\ref{sec:structural}). The
+architecture is a \textbf{layered, pipeline-driven daemon}: a scheduling layer
+decides when to run, a generation pipeline walks a fixed sequence of stages for
+every run, and an observability layer (logging + notifications) is kept in sync
+purely by subscribing to events the pipeline publishes --- it never drives
+pipeline behavior itself.
+
+Several design patterns recur deliberately, because the requirements document
+describes several properties (four interchangeable interest sources, two
+interchangeable LLM backends, three interchangeable export destinations, a fixed
+per-run sequence of stages, independent retention policies) that map directly
+onto standard patterns:
+\begin{itemize}[nosep]
+  \item \textbf{Facade} --- \texttt{PaperGeneratorDaemon} is the single entry
+        point that owns the scheduler and coordinates every subsystem, so no
+        subsystem talks to another directly.
+  \item \textbf{Strategy} --- \texttt{InterestSource}, \texttt{SearchProvider},
+        \texttt{LLMBackend}, and \texttt{ExportDestination} are each an abstract
+        interface with a swappable concrete implementation selected entirely by
+        configuration, which is exactly what ``configurable; v1 preconfigured
+        source/destination types'' (Req.\ \S3.2, \S3.4, \S3.6) requires.
+  \item \textbf{Adapter} --- each concrete \texttt{SearchProvider},
+        \texttt{ExportDestination}, and \texttt{NotificationBackend} wraps a
+        specific external API (SearXNG/Brave, Kavita's OPDS endpoint,
+        Calibre-Web/COPS, SMTP, ntfy) behind the system's own narrow interface.
+  \item \textbf{Template Method} --- \texttt{GenerationPipeline} fixes the shape
+        of a run (poll, discover, score, compose, assemble, export, archive)
+        once; only the concrete strategy objects plugged into each stage vary
+        between runs.
+  \item \textbf{State} --- a \texttt{GenerationRun}'s lifecycle (idle through
+        each pipeline stage to succeeded/failed) is modeled as explicit states
+        rather than a status flag with scattered conditionals, matching the
+        timeout-abort and retry-exhaustion behavior in Req.\ \S1 and \S3.4.
+  \item \textbf{Observer} --- the \texttt{EventBus} decouples the pipeline's core
+        loop from the \texttt{Logger} and \texttt{NotificationService}, both of
+        which simply subscribe to run events.
+\end{itemize}
+Tooling: diagrams in this document were authored directly in \LaTeX\ (TikZ); no
+external modeling tool was used.
+
+\subsection{Environment Overview}
+The Local Bugle is a single-machine, self-hosted service; it is not a public
+multi-tenant server and has no required inbound network exposure of its own
+beyond whatever port serves its configuration UI/API on the local network.
+\begin{itemize}[nosep]
+  \item \textbf{Deployment:} a single Docker container (or docker-compose stack)
+        on a homelab host --- general-purpose Linux server, NAS, or mini-PC ---
+        with no GPU or specialized hardware assumed (Req.\ \S6, NFR-02).
+  \item \textbf{Execution model:} a continuously-running daemon process; all
+        scheduling is internal (Req.\ \S1), not driven by an external cron job.
+  \item \textbf{Filesystem dependency:} persistent state lives in a local SQLite
+        file inside the container's data volume; generated papers and the
+        archive live under a configured output directory on that same volume.
+  \item \textbf{Outbound dependencies:} the Plex and Kavita APIs (when
+        configured as sources or, for Kavita, also as a destination), the
+        configured search provider (self-hosted SearXNG container or the Brave
+        Search API), the configured LLM backend (a cloud API or a self-hosted
+        OpenAI-compatible endpoint), the configured export destinations
+        (Calibre-Web/COPS, an SMTP server), and ntfy for notifications. None of
+        these is required to be present at startup except the LLM backend and
+        at least one interest source, without which a run cannot do anything
+        useful.
+\end{itemize}
+
+\subsection{System Architecture}
+
+\subsubsection{Top-level subsystem structure}
+Figure~\ref{fig:toplevel} shows the seven subsystems behind the
+\texttt{PaperGeneratorDaemon} facade. Solid arrows are synchronous calls; the
+dashed arrows into Observability are asynchronous events published on the
+\texttt{EventBus} --- Observability never calls back into the other subsystems.
+Scheduling sits above the pipeline subsystems because it is what starts a run,
+not a stage within one.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw=boxline, thick, fill=boxfill, rounded corners=2pt, text width=2.6cm, align=center, minimum height=1.1cm, font=\small},
+  facade/.style={draw=boxline, very thick, fill=boxline!15, rounded corners=2pt, text width=3.3cm, align=center, minimum height=1.3cm, font=\bfseries\footnotesize},
+  ->, >=Stealth, thick
+]
+\node[facade] (daemon) {Paper\-Generator\-Daemon\\(Facade)};
+
+\node[box, above=2.2cm of daemon] (sched) {Scheduling};
+\node[box, above left=1.1cm and 2.6cm of daemon] (interest) {Interest\\Management};
+\node[box, left=2.9cm of daemon] (discover) {Discovery \&\\Relevance};
+\node[box, below left=1.1cm and 2.6cm of daemon] (compose) {Composition};
+\node[box, below=2.6cm of daemon] (assemble) {Assembly};
+\node[box, below right=1.1cm and 2.6cm of daemon] (export) {Export \&\\Delivery};
+\node[box, right=2.9cm of daemon] (retain) {Retention \&\\Archival};
+\node[box, above right=1.1cm and 2.6cm of daemon] (obs) {Persistence,\\Privacy \& Observability};
+
+\draw[dashed] (daemon) -- (sched);
+\draw (daemon) -- (interest);
+\draw (daemon) -- (discover);
+\draw (daemon) -- (compose);
+\draw (daemon) -- (assemble);
+\draw (daemon) -- (export);
+\draw (daemon) -- (retain);
+\draw[dashed] (daemon) -- (obs);
+\end{tikzpicture}
+\caption{Subsystems owned by the daemon facade.}
+\label{fig:toplevel}
+\end{figure}
+
+\subsubsection{Scheduling subsystem}
+Owns the \texttt{GenerationScheduler}, which fires \texttt{start\_run()} on the
+user-configured interval (Req.\ \S1: daily by default, bi-daily/weekly, or an
+arbitrary hour count) and the \texttt{RunTimeoutMonitor}, which aborts a run that
+exceeds its configured timeout and reports it as failed (Req.\ \S1, \S4).
+
+\subsubsection{Interest Management subsystem}
+\label{sssec:interest-arch}
+Owns the \texttt{InterestStore} and the four \texttt{InterestSource}
+implementations (Plex, Kavita, RSS/Atom, static file). Polls each configured
+source on a schedule (SRS-BU-EVT-01), merges results into the authoritative
+interest list, and drops interests whose configured retention period has
+expired, logging each drop (Req.\ \S3.2, SRS-BU-EVT-03).
+
+\subsubsection{Discovery \& Relevance subsystem}
+\label{sssec:generation-arch}
+Runs each active interest against the configured \texttt{SearchProvider} to find
+candidate articles, then scores every candidate with the \texttt{RelevanceEngine}
+(semantic matching plus an LLM-judged final pass), bounded by the
+\texttt{AIBudgetTracker} (Req.\ \S9).
+
+\subsubsection{Composition subsystem}
+Turns relevant articles into \texttt{Chapter} objects via the
+\texttt{ChapterComposer}, which mixes \texttt{LLMBackend}-generated summarization
+with verbatim excerpts rather than fully AI-rewriting an article
+(SRS-BU-EVT-02), and is itself bounded by the same \texttt{AIBudgetTracker}.
+
+\subsubsection{Assembly subsystem}
+The \texttt{PaperAssembler} lays the run's chapters out into a newspaper-styled
+PDF and EPUB, sized by default for an iPad-class screen (Req.\ \S3.4).
+
+\subsubsection{Export \& Delivery subsystem}
+The \texttt{ExportManager} delivers an assembled paper to every configured
+\texttt{ExportDestination} (Kavita via OPDS, Calibre, email via SMTP), retrying
+each destination up to three times before logging and giving up on it for that
+run (Req.\ \S3.4, SRS-BU-EVT-05).
+
+\subsubsection{Retention \& Archival subsystem}
+The \texttt{PaperRetentionManager} batches and compresses expired generated
+papers into a user-specified archive folder instead of deleting them
+(Req.\ \S3.5, SRS-BU-EVT-06); the \texttt{PerDestinationRetentionManager} prunes
+old issues from a given destination (e.g.\ Kavita) on a separate, independently
+configured schedule (Req.\ \S3.5, SRS-BU-12).
+
+\subsubsection{Persistence, Privacy \& Observability subsystem}
+The \texttt{StateStore} (SQLite-backed) is the single source of truth for
+configuration and run history (Section~\ref{sec:data-stores}). The
+\texttt{DataErasureService} is the one code path permitted to perform a full
+wipe (Req.\ \S3.3). The \texttt{Logger} and \texttt{NotificationService} are pure
+\texttt{EventBus} subscribers that record operational detail and reach the user
+on success or exhausted failure (Req.\ \S3.7).
+
+\subsection{Constraints and Assumptions}
+\begin{enumerate}[nosep]
+  \item \textbf{Single user, single deployment.} v1 has exactly one account,
+        which is both the end user and the administrator (Req.\ \S1.1); no
+        subsystem needs to distinguish between the two.
+  \item \textbf{Strictly sequential pipeline per run.} A run's stages execute in
+        a fixed order (poll, discover, score, compose, assemble, export,
+        archive); there is no concurrency within a run, which keeps the pipeline
+        a straightforward Template Method rather than a scheduler in its own
+        right.
+  \item \textbf{No open-ended host access.} Per Req.\ \S5 (SRS-BU-UBR-01/02), the
+        system must not read from or write to anything the user has not
+        explicitly configured as a source, destination, or output location ---
+        this constrains every subsystem to operate only through its own narrow,
+        explicitly-configured interface.
+  \item \textbf{AI context minimization.} Per SRS-BU-UBR-03, only the specific
+        interest/article content being processed may be sent to the configured
+        LLM backend; the Composition and Discovery \& Relevance subsystems must
+        not include host, network, or unrelated run metadata in any LLM prompt.
+  \item \textbf{100\% local persistence.} All durable state lives in a local
+        SQLite file; the only outbound dependencies whose unavailability must
+        not crash the daemon are the optional webhook-style notification channel
+        and, mid-run, any single interest source or export destination (a
+        failure in one must not block the others).
+  \item \textbf{Response-time budget on orchestration overhead.} There is no
+        hard real-time constraint on pipeline work (discovery and composition
+        may take minutes), but bookkeeping between stages --- persisting state,
+        publishing events --- is assumed cheap relative to stage execution time
+        (NFR-01).
+  \item \textbf{Implementation language: unconstrained by the SRS beyond the
+        Docker/SQLite architecture decisions it already makes} (Req.\ \S7); this
+        document's class and interface vocabulary (dataclasses, ABCs) assumes
+        Python for concreteness, consistent with the project's self-hosted,
+        single-container deployment story, without being Python-exclusive in
+        spirit.
+  \item \textbf{Shareable-tool constraint.} Configuration (interest sources,
+        schedule, export destinations, retention, AI backend and budget) is
+        file-/database-backed and user-editable, not hardcoded, since the
+        project ships under an MIT license for a general homelab audience
+        (Req.\ \S11).
+\end{enumerate}
+
+% ======================================================================
+\section{Interfaces and Data Stores}
+
+\subsection{System Interfaces}
+
+\subsubsection{Configuration Interface (user-facing)}
+A small local web UI/REST API, served by the daemon on the configured port, is
+the single surface for every configuration use case in
+Section~\ref{sec:usecases}: interest sources, schedule and timeout, export
+destinations, retention and archival policy, AI backend and budget, system log
+review, reading the latest generated paper, and data erasure. There is no
+separate CLI or external cron entry point, per Req.\ \S1's requirement that
+scheduling be internal.
+
+\subsubsection{Interest Source Interfaces}
+Each source is read-only and polled on a schedule by the Interest Management
+subsystem (Req.\ \S3.2, \S8):
+\begin{itemize}[nosep]
+  \item \textbf{Plex:} the Plex API's recently-watched/most-watched endpoints for
+        a single configured account (Req.\ \S8.1).
+  \item \textbf{Kavita:} Kavita's API for recently-read, in-progress, and
+        completed books, including each book's author as a separate usable
+        signal (Req.\ \S8.2).
+  \item \textbf{RSS/Atom:} standard feed polling against one or more
+        user-supplied feed URLs (Req.\ \S8.3).
+  \item \textbf{Static text file:} a plain, user-maintained list of topics, read
+        from a configured path; live-reload on edit is desirable but not
+        required for v1 (Req.\ \S8.4).
+\end{itemize}
+
+\subsubsection{Article Discovery Interface}
+An abstract \texttt{SearchProvider.search(query: str) -> list[ArticleCandidate]}
+interface (Adapter pattern) decouples the \texttt{ArticleDiscoverer} from the
+concrete backend. Two providers are in scope for v1: a self-hosted SearXNG
+instance (no per-query API cost) and the Brave Search API as a hosted swap-in
+(Req.\ \S9).
+
+\subsubsection{LLM Backend Interface}
+An abstract \texttt{LLMBackend.complete(prompt: str, max\_tokens: int) ->
+LLMResponse} interface (Strategy pattern) is used identically by the Relevance
+Engine and the Chapter Composer. Concrete backends: Claude via API (including
+Claude Code) and any OpenAI-API-compatible endpoint, which also covers a
+self-hosted/local model with no separate integration path needed (Req.\ \S3.6,
+\S9, \S13).
+
+\subsubsection{Export Destination Interface}
+An abstract \texttt{ExportDestination.deliver(paper: Paper) -> DeliveryResult}
+interface (Adapter pattern), retried by the \texttt{ExportManager} up to three
+times per destination per run (Req.\ \S3.4, \S10):
+\begin{itemize}[nosep]
+  \item \textbf{Kavita:} delivered via OPDS.
+  \item \textbf{Calibre:} delivered via Calibre-Web/COPS, OPDS-based, consistent
+        with the Kavita path (Req.\ \S7, \S10 --- this resolves the open
+        implementation-mechanism question the SRS left in Req.\ \S7).
+  \item \textbf{Email:} the paper sent as a PDF attachment through a
+        user-configured SMTP server.
+\end{itemize}
+
+\subsubsection{Notification Interface}
+An abstract \texttt{NotificationBackend.send(message: RunNotice)} interface
+(Adapter pattern) decouples the \texttt{NotificationService} from the concrete
+channel. v1 ships exactly one backend, ntfy, sent at minimum on successful
+generation (with a link to the paper) and on exhausted generation failure
+(Req.\ \S3.7). The interface is kept abstract even with one implementation so a
+future backend (Gotify, a webhook) is a pure addition.
+
+\subsection{Data Stores}
+\label{sec:data-stores}
+Per Req.\ \S7, persistence is SQLite with no external database dependency. These
+tables are created and owned entirely by The Local Bugle.
+
+\begin{longtable}{@{}p{3.8cm}p{10.7cm}@{}}
+\toprule
+\textbf{Table} & \textbf{Purpose / key columns} \\
+\midrule
+\endhead
+\texttt{settings} & Single-row table of global configuration: generation
+  interval, generation timeout, paper retention period, AI budget ceiling(s),
+  LLM backend config, archive folder path. \\
+\texttt{interest\_sources} & One row per configured source instance:
+  \texttt{source\_id}, \texttt{source\_type} (plex/kavita/rss/file),
+  \texttt{config} (JSON, e.g.\ feed URL or file path), \texttt{retention\_days}. \\
+\texttt{interests} & The authoritative dynamic interest list:
+  \texttt{interest\_id}, \texttt{source\_id}, \texttt{value}, \texttt{discovered\_at},
+  \texttt{expires\_at}. \\
+\texttt{export\_destinations} & One row per configured destination:
+  \texttt{destination\_id}, \texttt{destination\_type} (kavita/calibre/email),
+  \texttt{config} (JSON), \texttt{per\_destination\_retention\_days}. \\
+\texttt{generation\_runs} & One row per run: \texttt{run\_id},
+  \texttt{started\_at}, \texttt{ended\_at}, \texttt{status}, \texttt{trigger\_type}. \\
+\texttt{articles} & Discovered candidates for a run: \texttt{article\_id},
+  \texttt{run\_id}, \texttt{interest\_id}, \texttt{url}, \texttt{title},
+  \texttt{relevance\_score}, \texttt{decision} (included/excluded). \\
+\texttt{chapters} & Composed chapters for a run: \texttt{chapter\_id},
+  \texttt{run\_id}, \texttt{article\_id}, \texttt{summary\_text},
+  \texttt{excerpt\_text}, \texttt{order\_index}. \\
+\texttt{papers} & One row per assembled paper: \texttt{paper\_id},
+  \texttt{run\_id}, \texttt{pdf\_path}, \texttt{epub\_path},
+  \texttt{generated\_at}, \texttt{archived\_at} (nullable). \\
+\texttt{export\_attempts} & One row per delivery attempt:
+  \texttt{attempt\_id}, \texttt{paper\_id}, \texttt{destination\_id},
+  \texttt{attempt\_number}, \texttt{status}, \texttt{attempted\_at}. \\
+\texttt{cost\_ledger} & Append-only AI usage entries: \texttt{entry\_id},
+  \texttt{run\_id}, \texttt{tokens}, \texttt{cost\_usd}, \texttt{recorded\_at}. \\
+\bottomrule
+\end{longtable}
+
+Operational events --- most notably dropped interests and export outcomes --- are
+written to a separate, periodically rotated plain-text log file rather than a
+database table (SRS-BU-EVT-03, NFR-03); the \texttt{StateStore} is the only
+interface permitted to touch the tables above, which keeps the schema an
+implementation detail behind a narrow Python interface.
+
+% ======================================================================
+\section{Structural Design}
+\label{sec:structural}
+
+\subsection{Class Diagrams}
+Figure~\ref{fig:cd-core} shows the daemon, scheduling, and interest-management
+classes; Figure~\ref{fig:cd-pipeline} shows discovery, relevance, composition,
+and assembly; Figure~\ref{fig:cd-support} shows export, retention, persistence,
+privacy, and observability. Each box lists, top to bottom: class name, key
+attributes, key methods. Hollow-triangle arrows are inheritance/realization;
+plain arrows are association/uses, labeled with cardinality where it is not
+1-to-1.
+
+\begin{figure}[p]
+\centering
+\begin{tikzpicture}[>=Stealth, thick, every node/.style={font=\scriptsize}]
+\matrix[column sep=0.9cm, row sep=1.0cm] {
+  \classbox{PaperGeneratorDaemon}{D}{scheduler: Scheduler\\current\_run: GenerationRun}{start()\\stop()\\on\_schedule\_fire()} &
+  \classbox{GenerationScheduler}{S}{interval\\timeout}{start\_run()\\check\_timeout(run)} &
+  \classbox{GenerationRun}{R}{run\_id\\status: RunStatus\\started\_at}{advance(stage)\\abort(reason)} \\
+  \classbox{InterestStore}{IS}{interests[]}{poll\_all()\\expire\_stale()} &
+  \classbox{InterestSource}{ISrc}{(abstract: Strategy)}{fetch() -> Interest[]} &
+  \classbox{Interest}{I}{value\\source\_id\\expires\_at}{is\_expired()} \\
+  \classbox{PlexSource}{PS}{(extends InterestSource)}{---} &
+  \classbox{KavitaSource}{KS}{(extends InterestSource)}{---} &
+  \classbox{RssSource / StaticFileSource}{RFS}{(extend InterestSource)}{---} \\
+};
+\draw[-{Triangle[open]}] (D) -- (S) node[midway, above, font=\tiny] {owns};
+\draw[-{Triangle[open]}] (S) -- (R) node[midway, above, font=\tiny] {runs};
+\draw[-{Triangle[open]}] (D) -- (IS) node[midway, left, font=\tiny] {owns};
+\draw[-{Triangle[open]}] (IS) -- (ISrc) node[midway, above, font=\tiny] {1..*};
+\draw[-{Triangle[open]}] (ISrc) -- (I) node[midway, above, font=\tiny] {produces};
+\draw[{Triangle[open]}-] (ISrc.south) -- (PS.north) node[midway, left, font=\tiny] {implements};
+\draw[{Triangle[open]}-] (ISrc.south) -- (KS.north) node[midway, left, font=\tiny] {implements};
+\draw[{Triangle[open]}-] (ISrc.south) -- (RFS.north) node[midway, right, font=\tiny] {implements};
+\end{tikzpicture}
+\caption{Daemon, scheduling, and interest-management classes.}
+\label{fig:cd-core}
+\end{figure}
+
+\begin{figure}[p]
+\centering
+\begin{tikzpicture}[>=Stealth, thick, every node/.style={font=\scriptsize}]
+\matrix[column sep=0.9cm, row sep=1.0cm] {
+  \classbox{ArticleDiscoverer}{AD}{---}{discover(interest) -> Article[]} &
+  \classbox{SearchProvider}{SP}{(abstract: Strategy)}{search(query) -> Article[]} &
+  \classbox{Article}{A}{url, title\\relevance\_score}{---} \\
+  \classbox{RelevanceEngine}{RE}{semantic\_model\\llm: LLMBackend}{score(article, interest)} &
+  \classbox{AIBudgetTracker}{BT}{run\_budget\\spent}{record\_usage(tok,\$)\\check\_ceiling()} &
+  \classbox{LLMBackend}{LB}{(abstract: Strategy)}{complete(prompt)} \\
+  \classbox{ChapterComposer}{CC}{llm: LLMBackend\\policy: CompositionPolicy}{compose(article) -> Chapter} &
+  \classbox{Chapter}{CH}{summary\_text\\excerpt\_text}{---} &
+  \classbox{PaperAssembler}{PA}{layout: LayoutProfile}{assemble(chapters) -> Paper} \\
+};
+\draw[-{Triangle[open]}] (AD) -- (SP) node[midway, above, font=\tiny] {uses};
+\draw[-{Triangle[open]}] (SP) -- (A) node[midway, above, font=\tiny] {produces};
+\draw[-{Triangle[open]}] (RE) -- (LB) node[midway, above, font=\tiny] {uses};
+\draw[-{Triangle[open]}] (RE) -- (BT) node[midway, above, font=\tiny] {checks};
+\draw[-{Triangle[open]}] (CC) -- (LB) node[midway, above, font=\tiny] {uses};
+\draw[-{Triangle[open]}] (CC) -- (CH) node[midway, above, font=\tiny] {produces};
+\draw[-{Triangle[open]}] (CC) -- (BT) node[midway, right, font=\tiny] {checks};
+\draw[-{Triangle[open]}] (PA) -- (CH) node[midway, above, font=\tiny] {1..*};
+\end{tikzpicture}
+\caption{Discovery, relevance, composition, and assembly classes.}
+\label{fig:cd-pipeline}
+\end{figure}
+
+\begin{figure}[p]
+\centering
+\begin{tikzpicture}[>=Stealth, thick, every node/.style={font=\scriptsize}]
+\matrix[column sep=0.9cm, row sep=1.0cm] {
+  \classbox{ExportManager}{EM}{destinations[]}{deliver\_all(paper)} &
+  \classbox{ExportDestination}{ED}{(abstract: Strategy)}{deliver(paper)} &
+  \classbox{KavitaExport / CalibreExport\\/ EmailExport}{EDX}{(extend ExportDestination)}{---} \\
+  \classbox{PaperRetentionManager}{PRM}{retention\_days}{archive\_expired()} &
+  \classbox{Per\-Destination\-Retention\-Manager}{PDRM}{per\_dest\_days}{prune(destination)} &
+  \classbox{StateStore}{SS}{db\_path}{save/load state\\append entries} \\
+  \classbox{DataErasureService}{DES}{---}{erase\_all()} &
+  \classbox{EventBus}{EB}{subscribers[]}{subscribe(o)\\publish(e)} &
+  \classbox{Logger / NotificationService}{LNS}{(Observers)}{on\_event(e)} \\
+};
+\draw[-{Triangle[open]}] (EM) -- (ED) node[midway, above, font=\tiny] {1..*};
+\draw[{Triangle[open]}-] (ED.south) -- (EDX.north) node[midway, above, xshift=0.4cm, font=\tiny] {implements};
+\draw[-{Triangle[open]}] (PRM) to[bend left=20] node[midway, above, font=\tiny] {reads/writes} (SS);
+\draw[-{Triangle[open]}] (PDRM) -- (ED) node[midway, above, font=\tiny] {calls};
+\draw[-{Triangle[open]}] (DES) -- (SS) node[midway, above, font=\tiny] {wipes};
+\draw[-{Triangle[open]}] (EB) -- (LNS) node[midway, above, font=\tiny] {notifies};
+\end{tikzpicture}
+\caption{Export, retention, persistence, privacy, and observability classes.}
+\label{fig:cd-support}
+\end{figure}
+
+\clearpage
+\subsection{Class Descriptions}
+Classes are grouped by subsystem, matching Section~\ref{sssec:interest-arch}'s
+architecture. For each class: purpose, constraints, persistence, attributes, and
+methods. Trivial getters/setters are omitted.
+
+\subsection{Classes in the Daemon, Scheduling \& Interest Management Subsystems}
+
+\subsubsection{Class: PaperGeneratorDaemon}
+\begin{itemize}[nosep]
+  \item \textbf{Purpose:} Facade and process entry point; the single long-lived
+        object coordinating every other subsystem and serving the configuration
+        interface.
+  \item \textbf{Constraints:} exactly one instance per container; owns the
+        process lifetime (Req.\ \S7's ``continuously-running daemon'').
+  \item \textbf{Persistent:} No (transient controller; configuration and history
+        are reconstructed from \texttt{StateStore} on startup).
+\end{itemize}
+\paragraph{Attributes}
+\texttt{scheduler: GenerationScheduler}; \texttt{current\_run: GenerationRun |
+None}.
+\paragraph{Methods}
+\begin{itemize}[nosep]
+  \item \texttt{start() -> None}: loads configuration from \texttt{StateStore},
+        starts \texttt{GenerationScheduler}, and begins serving the
+        configuration interface.
+  \item \texttt{on\_schedule\_fire() -> None}: the pipeline entry point ---
+        creates a \texttt{GenerationRun}, then walks poll $\to$ discover $\to$
+        score $\to$ compose $\to$ assemble $\to$ export $\to$ archive in order,
+        persisting state and publishing an event after each stage. This is the
+        method every sequence diagram in Section~\ref{sec:dynamic} walks
+        through.
+  \item \texttt{stop() -> None}: gracefully stops the scheduler; an in-progress
+        run is allowed to finish or hit its timeout rather than being killed
+        mid-stage.
+\end{itemize}
+
+\subsubsection{Class: GenerationScheduler}
+\texttt{interval: Duration} (from \texttt{settings.generation\_interval});
+\texttt{timeout: Duration}. \texttt{start\_run() -> None}: fires
+\texttt{PaperGeneratorDaemon.on\_schedule\_fire()} on the configured interval
+(Req.\ \S1). \texttt{check\_timeout(run: GenerationRun) -> bool}: polled
+alongside the running pipeline; when it returns true the current stage is
+aborted and the run is marked \texttt{TIMED\_OUT} (SRS-BU-EVT-04).
+
+\subsubsection{Class: GenerationRun}
+\begin{itemize}[nosep]
+  \item \textbf{Purpose:} models one pipeline execution and its lifecycle state.
+  \item \textbf{Constraints:} \texttt{status} transitions follow the State
+        diagram in Figure~\ref{fig:run-state}; illegal transitions raise.
+  \item \textbf{Persistent:} Yes (\texttt{generation\_runs} table).
+\end{itemize}
+\paragraph{Attributes}
+\texttt{run\_id}, \texttt{status: RunStatus}, \texttt{started\_at},
+\texttt{ended\_at}, \texttt{trigger\_type} (scheduled).
+\paragraph{Methods}
+\texttt{advance(stage: PipelineStage) -> None}: transitions to the next stage's
+in-progress state. \texttt{abort(reason: AbortReason) -> None}: used for both
+timeout abort (SRS-BU-EVT-04) and budget-ceiling abort (Req.\ \S9); sets
+\texttt{status = FAILED} and records \texttt{reason}.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[>=Stealth, thick,
+  state/.style={draw=boxline, thick, fill=boxfill, rounded corners=3pt, minimum width=2.5cm, minimum height=0.8cm, align=center, font=\scriptsize}]
+\node[state] (idle) {Idle};
+\node[state, right=1.1cm of idle] (poll) {Polling};
+\node[state, right=1.1cm of poll] (disc) {Discovering};
+\node[state, right=1.1cm of disc] (score) {Scoring};
+\node[state, below=1.0cm of disc] (compose) {Composing};
+\node[state, right=1.1cm of compose] (assemble) {Assembling};
+\node[state, below=1.0cm of compose] (export) {Exporting};
+\node[state, right=1.1cm of export] (archive) {Archiving};
+\node[state, below=1.0cm of export] (succeeded) {Succeeded};
+\node[state, left=1.1cm of succeeded] (failed) {Failed};
+
+\draw[->] (idle) -- (poll);
+\draw[->] (poll) -- (disc);
+\draw[->] (disc) -- (score);
+\draw[->] (score) -- (compose);
+\draw[->] (compose) -- (assemble);
+\draw[->] (assemble) -- (export);
+\draw[->] (export) -- (archive);
+\draw[->] (archive) -- (succeeded);
+\draw[->] (export) -- (failed) node[midway, below, sloped, font=\tiny] {all destinations exhausted};
+\draw[->] (compose) -- (failed) node[midway, right, sloped, font=\tiny] {budget ceiling hit};
+\draw[->, dashed] (poll.north) to[out=90,in=90] node[midway, above, font=\tiny] {timeout, any stage} (failed.north);
+\end{tikzpicture}
+\caption{Generation run lifecycle (State pattern). A hit budget ceiling at the
+scoring stage behaves the same as at the composing stage (remaining articles
+skipped, run continues to assembly with what was already composed) and is
+omitted here for clarity; only exhaustion of \emph{all} export destinations, not
+a single destination's retries, fails the run.}
+\label{fig:run-state}
+\end{figure}
+
+\subsubsection{Class: InterestStore}
+\texttt{interests: dict[InterestId, Interest]}. \texttt{poll\_all() -> None}:
+calls \texttt{fetch()} on every configured \texttt{InterestSource} and merges
+new interests into the store. \texttt{expire\_stale() -> list[Interest]}: removes
+every interest whose \texttt{expires\_at} has passed, per source-specific
+\texttt{retention\_days}, and returns the dropped set so the caller can log it
+(Req.\ \S3.2, SRS-BU-EVT-03).
+
+\subsubsection{Class: InterestSource (abstract Strategy) and subclasses}
+\texttt{fetch() -> list[Interest]}. \texttt{PlexSource} reads recently-watched
+and most-watched titles for the single configured account (Req.\ \S8.1).
+\texttt{KavitaSource} reads recently-read/in-progress/completed books and emits
+both the title and its author as separate interests (Req.\ \S8.2).
+\texttt{RssSource} polls one or more configured feed URLs (Req.\ \S8.3).
+\texttt{StaticFileSource} reads a plain topic list from a configured path
+(Req.\ \S8.4).
+
+\subsection{Classes in the Discovery, Relevance, Composition \& Assembly
+Subsystems}
+
+\subsubsection{Class: ArticleDiscoverer}
+\texttt{discover(interest: Interest) -> list[Article]}: builds a query from the
+interest and delegates to the configured \texttt{SearchProvider}.
+
+\subsubsection{Class: SearchProvider (abstract Strategy) and subclasses}
+\texttt{search(query: str) -> list[Article]}. \texttt{SearxngProvider} queries a
+self-hosted SearXNG instance; \texttt{BraveSearchProvider} queries the Brave
+Search API. Selected entirely by configuration (Req.\ \S9).
+
+\subsubsection{Class: RelevanceEngine}
+\begin{itemize}[nosep]
+  \item \textbf{Purpose:} decides which discovered articles are worth composing
+        into chapters, without relying on the LLM for every judgment
+        (Req.\ \S9).
+  \item \textbf{Persistent:} indirectly, via \texttt{articles.relevance\_score}
+        and \texttt{articles.decision}.
+\end{itemize}
+\paragraph{Methods}
+\texttt{score(article: Article, interest: Interest) -> float}: a two-stage
+scorer --- a semantic (embedding) similarity pass over every candidate first,
+then an \texttt{LLMBackend}-judged final pass only on the top-scoring candidates
+per interest, keeping the common case cheap while reserving the AI budget for
+the judgments that matter (resolving the open implementation question in
+Req.\ \S13; see Section~\ref{ssec:resolved}).
+
+\subsubsection{Class: AIBudgetTracker}
+\texttt{record\_usage(tokens: int, cost\_usd: float) -> None}: appends to
+\texttt{cost\_ledger} and updates the run's running total.
+\texttt{check\_ceiling() -> bool}: called before every LLM call from the
+Relevance Engine or Chapter Composer; once the configured ceiling is reached,
+the run skips any remaining articles for the rest of that run rather than
+falling back to a cheaper relevance path or shortening chapters, per Req.\
+\S9's explicit instruction, and proceeds to assembly with whatever chapters are
+already composed.
+
+\subsubsection{Class: LLMBackend (abstract Strategy) and subclasses}
+\texttt{complete(prompt: str, max\_tokens: int) -> LLMResponse}.
+\texttt{ClaudeBackend} calls the Claude API (including Claude Code);
+\texttt{OpenAICompatibleBackend} calls any OpenAI-API-compatible endpoint,
+covering a self-hosted/local model with no separate integration path
+(Req.\ \S3.6, \S13).
+
+\subsubsection{Class: ChapterComposer}
+\texttt{compose(article: Article) -> Chapter}: builds a chapter by combining an
+\texttt{LLMBackend}-generated summary with a short verbatim excerpt chosen by a
+configurable \texttt{CompositionPolicy}, rather than fully AI-summarizing the
+article wholesale (SRS-BU-EVT-02). Checks \texttt{AIBudgetTracker} before
+calling the backend.
+
+\subsubsection{Class: PaperAssembler}
+\texttt{assemble(chapters: list[Chapter]) -> Paper}: lays chapters out into a
+newspaper-styled PDF and EPUB using a \texttt{LayoutProfile} (default: an
+iPad-class page size; per-destination sizing is the one narrow extension point
+left for a future \texttt{LayoutProfile} per export type, Req.\ \S3.4).
+
+\subsection{Classes in the Export, Retention, Persistence, Privacy \&
+Observability Subsystems}
+
+\subsubsection{Class: ExportManager}
+\texttt{deliver\_all(paper: Paper) -> None}: calls \texttt{deliver()} on every
+configured \texttt{ExportDestination}, retrying each independently up to three
+times; a destination that exhausts its retries is logged and skipped for the
+rest of the run without blocking delivery to the others (Req.\ \S3.4,
+SRS-BU-EVT-05).
+
+\subsubsection{Class: ExportDestination (abstract Strategy) and subclasses}
+\texttt{deliver(paper: Paper) -> DeliveryResult}. \texttt{KavitaExport} pushes
+via OPDS; \texttt{CalibreExport} pushes via Calibre-Web/COPS, also OPDS-based;
+\texttt{EmailExport} sends the PDF as an attachment via the configured SMTP
+server.
+
+\subsubsection{Class: PaperRetentionManager}
+\texttt{archive\_expired() -> None}: finds every \texttt{Paper} past the
+configured global retention period, batches and compresses them into the
+configured archive folder, and records \texttt{archived\_at} (Req.\ \S3.5,
+SRS-BU-EVT-06).
+
+\subsubsection{Class: PerDestinationRetentionManager}
+\texttt{prune(destination: ExportDestination) -> None}: removes old issues from
+a single destination (e.g.\ deleting aged-out issues from Kavita) on that
+destination's own configured retention period, independent of
+\texttt{PaperRetentionManager}'s archival schedule --- email has no meaningful
+pruning concern and is simply not configured with one (Req.\ \S3.5, SRS-BU-12).
+
+\subsubsection{Class: StateStore}
+\texttt{save\_run\_state()}, \texttt{load\_settings()},
+\texttt{append\_cost\_entry(entry)}, and similar narrow accessors are the only
+code path permitted to touch the tables in Section~\ref{sec:data-stores}.
+
+\subsubsection{Class: DataErasureService}
+\label{ssec:erasure-class}
+\texttt{erase\_all() -> None}: deletes every row across every table in
+Section~\ref{sec:data-stores} for this installation's single account, plus all
+generated-paper files and the archive, in one transaction (Req.\ \S3.3). This is
+the one class permitted to perform an unbounded delete; every other subsystem
+only ever deletes what its own retention policy specifically expired.
+
+\subsubsection{Class: EventBus, Logger, NotificationService}
+\texttt{EventBus.publish(event)} fans an event out to every subscribed Observer
+synchronously but defensively (a subscriber exception is caught and logged,
+never propagated back into the pipeline). \texttt{Logger} writes operational
+events --- dropped interests, export outcomes, run status changes --- to a
+rotated plain-text log file (NFR-03). \texttt{NotificationService.notify(notice:
+RunNotice)} fans the same events relevant to the user (successful generation
+with a paper link; exhausted generation failure) out to the configured
+\texttt{NotificationBackend} (ntfy), satisfying Req.\ \S3.7, and never raises
+back into the pipeline on a delivery failure of its own.
+
+% ======================================================================
+\section{Dynamic Model}
+\label{sec:dynamic}
+
+\subsection{Scenarios}
+Each scenario below is drawn as a simplified sequence diagram: lifelines across
+the top, time flowing downward, solid arrows for calls, dashed for
+returns/events.
+
+\subsubsection{Scenario 1: Normal scheduled generation run}
+The common case: the scheduler fires, every stage succeeds, and the paper is
+delivered and eventually archived.
+
+\begin{figure}[h]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[>=Stealth, thick, font=\scriptsize]
+\def\lifelines{GenerationScheduler/S, PaperGeneratorDaemon/D, InterestStore/IS, ArticleDiscoverer/AD, RelevanceEngine/RE, ChapterComposer/CC, PaperAssembler/PA, ExportManager/EM, EventBus/EB}
+\foreach \name/\id [count=\i] in \lifelines {
+  \node[draw=boxline, fill=boxfill, rounded corners=1pt, minimum width=1.9cm, minimum height=0.6cm, align=center] (\id) at (\i*1.95, 0) {\name};
+  \draw[dashed, gray] (\id.south) -- ++(0,-8.6);
+}
+\newcommand{\call}[4]{\draw[->] (#1.south |- 0,#3) -- (#2.south |- 0,#3) node[midway, above, font=\tiny] {#4};}
+\newcommand{\ret}[4]{\draw[dashed,->] (#1.south |- 0,#3) -- (#2.south |- 0,#3) node[midway, above, font=\tiny] {#4};}
+
+\call{S}{D}{-0.6}{on\_schedule\_fire()}
+\call{D}{IS}{-1.1}{poll\_all() / expire\_stale()}
+\ret{IS}{D}{-1.6}{active interests}
+\call{D}{AD}{-2.1}{discover(interest) [per interest]}
+\ret{AD}{D}{-2.6}{candidate articles}
+\call{D}{RE}{-3.1}{score(article, interest) [per article]}
+\ret{RE}{D}{-3.6}{relevance scores}
+\call{D}{CC}{-4.1}{compose(article) [relevant articles]}
+\ret{CC}{D}{-4.6}{Chapter[]}
+\call{D}{PA}{-5.1}{assemble(chapters)}
+\ret{PA}{D}{-5.6}{Paper (PDF+EPUB)}
+\call{D}{EM}{-6.1}{deliver\_all(paper)}
+\ret{EM}{D}{-6.6}{DeliveryResult[] (all succeeded)}
+\call{D}{EB}{-7.1}{publish(RunSucceeded)}
+\ret{EB}{D}{-7.6}{(fanned out to Logger/Notify)}
+\end{tikzpicture}%
+}
+\caption{Happy-path scheduled generation run.}
+\end{figure}
+
+\subsubsection{Scenario 2: Export destination failure and retry exhaustion}
+One destination fails all three delivery attempts while the others still
+succeed (Req.\ \S3.4, SRS-BU-EVT-05).
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[>=Stealth, thick, font=\scriptsize]
+\def\lifelines{PaperGeneratorDaemon/D, ExportManager/EM, EmailExport/EE, KavitaExport/KE, EventBus/EB}
+\foreach \name/\id [count=\i] in \lifelines {
+  \node[draw=boxline, fill=boxfill, rounded corners=1pt, minimum width=2.4cm, minimum height=0.6cm, align=center] (\id) at (\i*2.6, 0) {\name};
+  \draw[dashed, gray] (\id.south) -- ++(0,-6.8);
+}
+\newcommand{\call}[4]{\draw[->] (#1.south |- 0,#3) -- (#2.south |- 0,#3) node[midway, above, font=\tiny] {#4};}
+\newcommand{\ret}[4]{\draw[dashed,->] (#1.south |- 0,#3) -- (#2.south |- 0,#3) node[midway, above, font=\tiny] {#4};}
+
+\call{D}{EM}{-0.6}{deliver\_all(paper)}
+\call{EM}{EE}{-1.1}{deliver(paper) [attempt 1]}
+\ret{EE}{EM}{-1.6}{failure (SMTP timeout)}
+\call{EM}{EE}{-2.1}{deliver(paper) [attempt 2, 3]}
+\ret{EE}{EM}{-2.6}{failure (still)}
+\node[font=\tiny, align=left] at (6.0,-3.0) {3 attempts exhausted $\Rightarrow$ log failure, stop retrying EmailExport this run};
+\call{EM}{KE}{-3.8}{deliver(paper) [attempt 1]}
+\ret{KE}{EM}{-4.3}{success}
+\ret{EM}{D}{-4.9}{DeliveryResult[] (kavita: ok, email: exhausted)}
+\call{D}{EB}{-5.4}{publish(RunSucceeded, partial\_failures=[email])}
+\node[font=\tiny, align=left] at (6.0,-6.0) {run still counts as succeeded: at least one destination delivered};
+\end{tikzpicture}
+\caption{A single destination's retries are exhausted without failing the run.}
+\end{figure}
+
+\subsubsection{Scenario 3: AI budget ceiling reached mid-run}
+The configured budget is hit during relevance scoring; remaining articles are
+skipped rather than falling back to a cheaper path (Req.\ \S9).
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[>=Stealth, thick, font=\scriptsize]
+\def\lifelines{PaperGeneratorDaemon/D, RelevanceEngine/RE, AIBudgetTracker/BT, ChapterComposer/CC, PaperAssembler/PA}
+\foreach \name/\id [count=\i] in \lifelines {
+  \node[draw=boxline, fill=boxfill, rounded corners=1pt, minimum width=2.3cm, minimum height=0.6cm, align=center] (\id) at (\i*2.5, 0) {\name};
+  \draw[dashed, gray] (\id.south) -- ++(0,-7.4);
+}
+\newcommand{\call}[4]{\draw[->] (#1.south |- 0,#3) -- (#2.south |- 0,#3) node[midway, above, font=\tiny] {#4};}
+\newcommand{\ret}[4]{\draw[dashed,->] (#1.south |- 0,#3) -- (#2.south |- 0,#3) node[midway, above, font=\tiny] {#4};}
+
+\call{D}{RE}{-0.6}{score(article\_n, interest)}
+\call{RE}{BT}{-1.1}{check\_ceiling()}
+\ret{BT}{RE}{-1.6}{ceiling exceeded}
+\ret{RE}{D}{-2.1}{SKIPPED (budget) for article\_n..N}
+\node[font=\tiny, align=left] at (5.8,-2.6) {no further LLM calls this run; already-scored articles proceed normally};
+\call{D}{CC}{-3.4}{compose(article) [already-relevant articles only]}
+\ret{CC}{D}{-3.9}{Chapter[] (smaller than usual)}
+\call{D}{PA}{-4.4}{assemble(chapters)}
+\ret{PA}{D}{-4.9}{Paper}
+\node[font=\tiny, align=left] at (5.8,-5.4) {run proceeds to export with a shorter paper, not a halted run};
+\end{tikzpicture}
+\caption{Budget exhaustion skips remaining articles rather than degrading
+quality or halting the run.}
+\end{figure}
+
+\subsubsection{Scenario 4: Generation timeout abort}
+A run exceeds its configured timeout during discovery; the run is aborted and
+counted as a failure (Req.\ \S1, \S4, SRS-BU-EVT-04).
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[>=Stealth, thick, font=\scriptsize]
+\def\lifelines{GenerationScheduler/S, RunTimeoutMonitor/TM, PaperGeneratorDaemon/D, ArticleDiscoverer/AD, EventBus/EB}
+\foreach \name/\id [count=\i] in \lifelines {
+  \node[draw=boxline, fill=boxfill, rounded corners=1pt, minimum width=2.4cm, minimum height=0.6cm, align=center] (\id) at (\i*2.6, 0) {\name};
+  \draw[dashed, gray] (\id.south) -- ++(0,-6.4);
+}
+\newcommand{\call}[4]{\draw[->] (#1.south |- 0,#3) -- (#2.south |- 0,#3) node[midway, above, font=\tiny] {#4};}
+\newcommand{\ret}[4]{\draw[dashed,->] (#1.south |- 0,#3) -- (#2.south |- 0,#3) node[midway, above, font=\tiny] {#4};}
+
+\call{D}{AD}{-0.6}{discover(interest) [slow / hanging]}
+\call{TM}{TM}{-1.3}{check\_timeout(run)  [polled concurrently]}
+\ret{TM}{D}{-2.0}{timeout exceeded}
+\call{D}{AD}{-2.6}{cancel()}
+\call{D}{D}{-3.2}{abort(TimeoutReached)}
+\node[font=\tiny, align=left] at (6.3,-3.7) {run.status = FAILED; no export, no archival for this run};
+\call{D}{EB}{-4.4}{publish(RunFailed, reason=timeout)}
+\ret{EB}{D}{-5.0}{(fanned out to Logger/Notify)}
+\node[font=\tiny, align=left] at (6.3,-5.6) {next scheduled fire starts a fresh run; no resume of the aborted one};
+\end{tikzpicture}
+\caption{A timed-out run is aborted outright rather than resumed.}
+\end{figure}
+
+\subsubsection{Scenario 5: User-initiated data erasure}
+A single user action removes everything the system holds for this installation
+(Req.\ \S3.3).
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[>=Stealth, thick, font=\scriptsize]
+\def\lifelines{User/U, PaperGeneratorDaemon/D, DataErasureService/DES, StateStore/SS}
+\foreach \name/\id [count=\i] in \lifelines {
+  \node[draw=boxline, fill=actorfill, rounded corners=1pt, minimum width=2.3cm, minimum height=0.6cm, align=center] (\id) at (\i*2.5, 0) {\name};
+  \draw[dashed, gray] (\id.south) -- ++(0,-4.8);
+}
+\newcommand{\call}[4]{\draw[->] (#1.south |- 0,#3) -- (#2.south |- 0,#3) node[midway, above, font=\tiny] {#4};}
+\newcommand{\ret}[4]{\draw[dashed,->] (#1.south |- 0,#3) -- (#2.south |- 0,#3) node[midway, above, font=\tiny] {#4};}
+
+\call{U}{D}{-0.6}{request erase-all (confirmed in UI)}
+\call{D}{DES}{-1.2}{erase\_all()}
+\call{DES}{SS}{-1.8}{delete every table's rows for this account}
+\ret{SS}{DES}{-2.4}{done}
+\node[font=\tiny, align=left] at (5.0,-2.9) {also deletes generated-paper files and the archive directory, in the same action};
+\ret{DES}{D}{-3.6}{erased}
+\ret{D}{U}{-4.1}{confirmation}
+\end{tikzpicture}
+\caption{Single-action erasure of all user data.}
+\end{figure}
+
+% ======================================================================
+\section{Non-functional requirements}
+\label{sec:nfr}
+
+\begin{itemize}
+  \item \textbf{Reliability.} Backup/restore and crash-safe mid-run
+        resumability are explicitly out of scope for v1 (NFR-05); a run that
+        crashes or is killed mid-pipeline is simply marked \texttt{FAILED} by
+        the next startup's recovery check and logged, and the next scheduled
+        fire starts a fresh run rather than resuming the old one (consistent
+        with Scenario 4). \texttt{StateStore} writes still happen after each
+        completed stage so that run history and the cost ledger are never lost
+        for a stage that did complete.
+  \item \textbf{Security --- host data privacy and isolation.} The system must
+        not access or use any source --- files on the host, network services,
+        mailboxes --- unless the user explicitly configured it as an interest
+        source (SRS-BU-UBR-01), and must not alter anything on the host it was
+        not explicitly granted access to (SRS-BU-UBR-02). Every subsystem
+        therefore reaches the outside world only through its own narrow,
+        explicitly-configured interface (Section~\ref{sec:structural}); there is
+        no general-purpose file or network access shared across subsystems.
+  \item \textbf{Security --- AI context minimization.} Prompts built by
+        \texttt{RelevanceEngine} and \texttt{ChapterComposer} must contain only
+        the specific interest/article content being processed, never host,
+        network, or other run metadata unrelated to that content
+        (SRS-BU-UBR-03).
+  \item \textbf{Security --- credential scoping.} Credentials for interest
+        sources, export destinations, and AI backends are each held and used
+        only by the one concrete \texttt{InterestSource},
+        \texttt{ExportDestination}, or \texttt{LLMBackend} instance they were
+        configured for, scoped as narrowly as the relevant service allows, and
+        are never shared across subsystems (SRS-BU-UBR-04). Secrets themselves
+        are supplied via environment files/variables, not a dedicated
+        secrets-manager integration (NFR-04).
+  \item \textbf{Usability --- unattended-run visibility.} Both outcomes Req.\
+        \S3.7 requires --- successful generation (with a link to the paper) and
+        exhausted generation failure --- must reach the user via ntfy; a
+        notification-backend failure is caught and logged, never allowed to
+        silently suppress the log-file record of the same event.
+  \item \textbf{Performance.} No latency target is mandated beyond the
+        user-configurable generation timeout (NFR-01); orchestration bookkeeping
+        between pipeline stages is expected to be fast relative to discovery,
+        scoring, and composition, which dominate run time.
+  \item \textbf{Resource footprint.} Runs acceptably on typical homelab hardware
+        with no GPU or specialized hardware assumed (NFR-02); the only CPU- or
+        memory-intensive step is the optional self-hosted SearXNG container,
+        which is itself a separate service in the compose stack, not part of
+        the daemon's own footprint.
+  \item \textbf{Logging.} Plain, periodically rotated log files, one line per
+        operational event with a timestamp, run id, and event type; no
+        structured-logging platform is mandated, though nothing here precludes
+        adding one later (NFR-03).
+  \item \textbf{Maintainability / extensibility.} \texttt{InterestSource},
+        \texttt{SearchProvider}, \texttt{LLMBackend}, \texttt{ExportDestination},
+        and \texttt{NotificationBackend} are each a narrow abstract interface
+        specifically so Future Considerations (email as a source, a generic
+        connector framework, additional notification channels) are pure
+        additions rather than changes to existing callers.
+  \item \textbf{Portability.} A single Docker/docker-compose deployment with its
+        own SQLite database and no external DB dependency; straightforward to
+        stand up with minimal manual configuration to reach a first successful
+        run (NFR-06).
+  \item \textbf{Configurability.} Generation interval and timeout, interest
+        sources and their retention, export destinations and their retention,
+        global paper retention/archival, LLM backend and budget ceilings, and
+        the notification channel are all read from user-editable configuration
+        at run start and changeable at any time through the configuration
+        interface, not hardcoded.
+\end{itemize}
+
+% ======================================================================
+\section{Supplementary Documentation}
+
+\subsection{Design decisions resolved from the requirements document's open
+items}
+\label{ssec:resolved}
+The requirements document (Req.\ \S13) deliberately left several decisions for
+the design phase. This document resolves them as follows:
+\begin{itemize}[nosep]
+  \item \textbf{Relevance-scoring algorithm} (Section~\ref{sec:structural}'s
+        \texttt{RelevanceEngine}): a two-stage scorer --- an embedding-based
+        semantic similarity pass over every discovered candidate first, then an
+        LLM-judged final pass applied only to the top-scoring candidates per
+        interest. This keeps the common case cheap and reserves the AI budget
+        for the judgments where it matters, per Req.\ \S9's stated goal.
+  \item \textbf{Summarize-vs-quote algorithm} (\texttt{ChapterComposer}): a
+        configurable \texttt{CompositionPolicy} with a default target of one
+        AI-generated paragraph of summary plus a short (one- to two-sentence)
+        attributed verbatim excerpt per chapter, favoring brevity in the excerpt
+        for both budget and copyright reasons; the ratio and excerpt length
+        cap are both user-configurable.
+  \item \textbf{Calibre export mechanism} (already decided in Req.\ \S7/\S10,
+        carried forward here): Calibre-Web/COPS over OPDS, for the same delivery
+        shape as the Kavita export path rather than a direct library-folder
+        write, which would require the daemon to have write access to Calibre's
+        own library format.
+  \item \textbf{Logging format} (NFR-03): plain-text, line-oriented, rotated log
+        files, one line per operational event (timestamp, run id, event type,
+        detail), written by the \texttt{Logger} Observer.
+  \item \textbf{Per-run vs.\ per-period AI budget}: both are supported as
+        independent, optionally-set ceilings tracked by \texttt{AIBudgetTracker};
+        exceeding either one triggers the same skip-remaining-articles behavior
+        (Scenario 3), never a harder failure, since a tighter budget is meant to
+        shorten the paper, not break the run.
+  \item \textbf{Per-export-target layout sizing} (nice-to-have, Req.\ \S10):
+        deferred past v1, but \texttt{PaperAssembler} already takes a
+        \texttt{LayoutProfile} parameter rather than a hardcoded size, so adding
+        a profile per destination type is an addition, not a redesign.
+\end{itemize}
+
+\subsection{Non-goals (scope boundaries carried from the requirements document)}
+\label{sec:scope}
+Explicitly out of scope for this design, matching Req.\ \S12: email as an
+interest source (deferred until it can be given a tightly scoped design, e.g.\
+allow-listed senders/folders, so the LLM never gets open-ended mailbox access); a
+generic plugin-style connector framework for arbitrary interest sources; a
+multi-user/role model; backup/restore tooling; multi-architecture container
+images; and deeper OPDS integration beyond the basic Kavita export path. Section
+\ref{sec:nfr}'s maintainability discussion notes the specific seams
+(\texttt{InterestSource}, \texttt{ExportDestination}, \texttt{StateStore}) that
+were kept narrow specifically so a future version could add these without a
+redesign.
+
+\end{document}
