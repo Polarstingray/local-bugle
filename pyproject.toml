@@ -48,6 +48,13 @@ addopts = "-ra -p no:launch_testing -p no:launch_ros"
 source = ["local_bugle"]
 branch = true
 
+[tool.coverage.report]
+# Enforced whenever coverage is measured (`pytest --cov=local_bugle`); CI also
+# passes --cov-fail-under=85 explicitly.
+fail_under = 85
+show_missing = true
+skip_covered = false
+
 [tool.ruff]
 line-length = 100
 target-version = "py311"

@@ -124,8 +124,17 @@ class DefaultComponentFactory:
 
         errors: dict[str, str] = {}
         source_errors: dict[str, str] = {}
+        # Source/destination secrets come from the same environment as the LLM/search
+        # ones (an injected ``environ`` must apply to every builder, not just some).
+        resolver: Callable[[str], str | None] | None = None
+        if self.environ is not None:
+            environ = self.environ
+
+            def resolver(name: str) -> str | None:
+                return settings.resolve_secret(name, environ)
+
         interest_store = InterestStore.from_state_store(
-            self.store, settings=settings, errors=source_errors
+            self.store, settings=settings, secret_resolver=resolver, errors=source_errors
         )
         errors.update({f"interest source {k}": v for k, v in source_errors.items()})
 
@@ -138,7 +147,10 @@ class DefaultComponentFactory:
             errors[f"export destination {row.destination_id}"] = str(exc)
 
         destinations = build_destinations(
-            self.store.list_export_destinations(), settings=settings, on_error=_dest_error
+            self.store.list_export_destinations(),
+            settings=settings,
+            secret_resolver=resolver,
+            on_error=_dest_error,
         )
         settings.output_path.mkdir(parents=True, exist_ok=True)
         settings.archive_path.mkdir(parents=True, exist_ok=True)

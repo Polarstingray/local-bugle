@@ -23,7 +23,9 @@ import html
 import logging
 import os
 import re
+import sys
 import tempfile
+import types
 import uuid
 import zipfile
 from collections.abc import Iterable, Sequence
@@ -55,6 +57,19 @@ _URL = re.compile(r"https?://\S+")
 
 class AssemblyError(RuntimeError):
     """The paper could not be assembled (bad output path, rendering failure)."""
+
+
+def _isolate_reportlab() -> None:
+    """Stop reportlab from reading and executing files in the user's home directory.
+
+    On first import, reportlab tries ``import reportlab_mods`` and
+    ``from reportlab_settings import *``. If those fail it reads
+    ``~/.reportlab_mods`` and ``~/.reportlab_settings`` and executes them as
+    Python, which would use an unconfigured host file (SRS-BU-UBR-01/02).
+    Registering empty stand-in modules before the first import skips both probes.
+    """
+    for name in ("reportlab_mods", "reportlab_settings"):
+        sys.modules.setdefault(name, types.ModuleType(name))
 
 
 # ---------------------------------------------------------------------------
@@ -219,6 +234,7 @@ class PaperAssembler:
     # -- PDF ----------------------------------------------------------------------
 
     def _render_pdf(self, path: Path, chapters: Sequence[Chapter], issue_line: str) -> None:
+        _isolate_reportlab()
         from reportlab.lib import colors
         from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY
         from reportlab.lib.styles import ParagraphStyle
