@@ -1,0 +1,26 @@
+# Virtual environments
+.venv/
+venv/
+
+# Python build / cache artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Test / lint artifacts
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+.pytest_cache/
+.ruff_cache/
+
+# Runtime data (SQLite DB, generated papers, archive, logs)
+data/
+*.log
+
+# Local secrets
+.env
+*.env
