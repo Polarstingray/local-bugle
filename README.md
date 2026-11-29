@@ -14,7 +14,8 @@ The design is in [`docs/local-bugle-design.tex`](docs/local-bugle-design.tex).
 ## Features
 
 - **Internal scheduling**: a daily (default), bi-daily or weekly interval, or any
-  number of hours, plus a per-run timeout. No external cron.
+  number of hours, optionally aligned to a time of day in your time zone, plus a
+  per-run timeout. No external cron.
 - **Four interest sources**: Plex (recently and most watched), Kavita (in progress,
   recently read and completed series, with authors as separate interests), RSS/Atom
   feeds, and a static topic file. Each source has its own interest retention period.
@@ -57,8 +58,9 @@ docker compose --profile searxng up -d         # the daemon plus a bundled SearX
   the OpenAPI UI.
 - All state lives in `./data`: `local_bugle.db`, `papers/`, `archive/` and `logs/`.
 
-The first scheduled run fires one interval after the first start. Use `POST /runs`
-(below) to generate a paper right away.
+The first scheduled run fires one interval after the first start, or at the next
+`schedule_start` time if you set one (see [configuration](docs/configuration.md#scheduling)).
+Use `POST /runs` (below) to generate a paper right away.
 
 ## Local development quickstart
 

@@ -31,7 +31,8 @@ Examples use `B=http://localhost:8420`.
   "run_in_progress": false,
   "current_run": null,
   "scheduler_running": true,
-  "next_fire_at": "2026-11-30T06:00:00+00:00",
+  "next_fire_at": "2026-11-30T12:30:00+00:00",
+  "next_fire_at_local": "2026-11-30T06:30:00-06:00",
   "last_outcome": {
     "run_id": "…", "succeeded": true, "abort_reason": null,
     "message": "", "partial_failures": ["<destination_id>"], "chapters": 6
@@ -39,6 +40,7 @@ Examples use `B=http://localhost:8420`.
 }
 ```
 
+`next_fire_at_local` is the same instant in the configured `timezone`.
 `current_run` has the run shape shown under `GET /runs`. `last_outcome` is `null` until
 a run has finished since the daemon started.
 

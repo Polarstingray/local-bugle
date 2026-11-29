@@ -35,6 +35,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Literal
+from zoneinfo import ZoneInfo
 
 from fastapi import Body, FastAPI, HTTPException, Query, Response, status
 from fastapi.responses import FileResponse
@@ -193,16 +194,21 @@ def create_app(daemon: PaperGeneratorDaemon) -> FastAPI:
     @app.get("/status")
     def status_() -> dict[str, Any]:
         current = daemon.current_run
+        next_fire = next_fire_local = None
         try:
-            next_fire = _iso(daemon.scheduler.next_fire_at())
+            when = daemon.scheduler.next_fire_at()
+            next_fire = _iso(when)
+            settings = daemon.settings
+            next_fire_local = when.astimezone(ZoneInfo(settings.timezone)).isoformat()
         except Exception:  # pragma: no cover - defensive
-            next_fire = None
+            pass
         last = daemon.last_outcome
         return {
             "run_in_progress": daemon.run_in_progress,
             "current_run": _run_out(current.run) if current is not None else None,
             "scheduler_running": daemon.scheduler.running,
             "next_fire_at": next_fire,
+            "next_fire_at_local": next_fire_local,
             "last_outcome": None
             if last is None
             else {

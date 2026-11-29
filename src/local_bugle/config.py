@@ -17,11 +17,15 @@ model forbids unknown keys, so an inline ``api_key: sk-...`` is rejected.
 from __future__ import annotations
 
 import json
+import math
 import os
+import re
 import tomllib
 from collections.abc import Mapping
+from datetime import time
 from pathlib import Path
 from typing import Any, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
@@ -142,6 +146,13 @@ class Settings(BaseModel):
 
     #: Hours between scheduled runs; accepts a preset name or a number.
     generation_interval: float = Field(default=24.0, gt=0)
+    #: Optional local time of day ("HH:MM", in ``timezone``) that scheduled runs
+    #: are aligned to: runs fire at ``schedule_start + n * generation_interval``,
+    #: independent of restarts and manual runs. ``None`` keeps the floating
+    #: cadence (each run ``generation_interval`` after the previous one).
+    schedule_start: str | None = None
+    #: IANA time zone for ``schedule_start``, e.g. ``"America/Chicago"``.
+    timezone: str = "UTC"
     #: Abort a run that takes longer than this (Req. §1, SRS-BU-EVT-04).
     generation_timeout_minutes: float = Field(default=120.0, gt=0)
     #: Papers older than this are archived (never deleted) (Req. §3.5).
@@ -183,6 +194,49 @@ class Settings(BaseModel):
                     f"generation_interval must be hours or one of: {presets}"
                 ) from None
         return value
+
+    @field_validator("schedule_start", mode="before")
+    @classmethod
+    def _parse_schedule_start(cls, value: Any) -> Any:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return None
+        if isinstance(value, time):
+            return value.strftime("%H:%M")
+        match = re.fullmatch(r"\s*(\d{1,2}):(\d{2})\s*", str(value))
+        if not match or int(match[1]) > 23 or int(match[2]) > 59:
+            raise ValueError('schedule_start must be a time of day "HH:MM" (24-hour)')
+        return f"{int(match[1]):02d}:{match[2]}"
+
+    @field_validator("timezone")
+    @classmethod
+    def _check_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError):
+            raise ValueError(
+                f"unknown time zone {value!r}; use an IANA name such as 'America/Chicago'"
+            ) from None
+        return value
+
+    @model_validator(mode="after")
+    def _check_schedule_alignment(self) -> Settings:
+        if self.schedule_start is not None:
+            hours = self.generation_interval
+            divides_day = math.isclose(24 / hours, round(24 / hours))
+            whole_days = math.isclose(hours / 24, round(hours / 24))
+            if not (divides_day or whole_days):
+                raise ValueError(
+                    "with schedule_start set, generation_interval must divide a day"
+                    " (e.g. 6, 8, 12) or be a whole number of days (24, 48, 168)"
+                )
+        return self
+
+    def schedule_alignment(self) -> tuple[time, ZoneInfo] | None:
+        """``(local start time, zone)`` for aligned scheduling, or ``None``."""
+        if self.schedule_start is None:
+            return None
+        hh, mm = self.schedule_start.split(":")
+        return time(int(hh), int(mm)), ZoneInfo(self.timezone)
 
     @model_validator(mode="after")
     def _derive_paths(self) -> Settings:
