@@ -29,6 +29,8 @@ def parse_topics(text: str) -> list[str]:
 
 
 class StaticFileSource(InterestSource):
+    """One topic per line from a user-maintained text file, re-read on every poll."""
+
     source_type = SourceType.FILE
 
     def __init__(

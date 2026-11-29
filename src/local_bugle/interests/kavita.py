@@ -72,6 +72,8 @@ def _filter_body(comparison: int, value: str, limit: int) -> dict[str, Any]:
 
 
 class KavitaSource(HttpInterestSource):
+    """In-progress, recently-read and completed series (titles and authors) from Kavita."""
+
     source_type = SourceType.KAVITA
 
     def __init__(

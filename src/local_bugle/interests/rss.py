@@ -61,6 +61,8 @@ def _tag_term(tag: Any) -> Any:
 
 
 class RssSource(HttpInterestSource):
+    """Entry titles and category terms from one or more RSS/Atom feeds."""
+
     source_type = SourceType.RSS
 
     def __init__(

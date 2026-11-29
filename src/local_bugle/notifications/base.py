@@ -19,6 +19,8 @@ class NotificationError(RuntimeError):
 
 
 class NotificationBackend(ABC):
+    """Abstract notification channel: ``send(notice)`` delivers one :class:`RunNotice`."""
+
     @abstractmethod
     def send(self, notice: RunNotice) -> None:
         """Deliver ``notice``; raise on failure (the service catches it)."""

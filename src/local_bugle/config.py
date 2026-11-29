@@ -100,6 +100,8 @@ class CompositionPolicy(_Section):
 
 
 class NtfySettings(_Section):
+    """ntfy notification channel. ``token_env`` names the access token's env var."""
+
     enabled: bool = False
     server_url: str = "https://ntfy.sh"
     topic: str | None = None
@@ -109,6 +111,8 @@ class NtfySettings(_Section):
 
 
 class ApiSettings(_Section):
+    """Bind address of the configuration REST API (a deployment setting)."""
+
     host: str = "127.0.0.1"
     port: int = Field(default=8420, ge=1, le=65535)
 

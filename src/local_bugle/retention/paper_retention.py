@@ -53,6 +53,8 @@ class ArchiveError(RuntimeError):
 
 @dataclass(slots=True)
 class ArchiveResult:
+    """One written batch archive and the papers and files it covered."""
+
     archive_path: Path
     paper_ids: list[str]
     archived_files: list[str] = field(default_factory=list)

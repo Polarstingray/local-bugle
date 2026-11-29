@@ -50,6 +50,8 @@ class ErasureError(RuntimeError):
 
 @dataclass(slots=True)
 class ErasureReport:
+    """What ``erase_all`` did: rows deleted per table, paths removed, and any errors."""
+
     rows_deleted: dict[str, int] = field(default_factory=dict)
     removed_paths: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
@@ -60,6 +62,8 @@ class ErasureReport:
 
 
 class DataErasureService:
+    """The one code path allowed to wipe every table, paper file and archive."""
+
     def __init__(
         self,
         state_store: StateStore,

@@ -26,6 +26,8 @@ class Observer(Protocol):
 
 
 class EventBus:
+    """Synchronous, defensive publish/subscribe hub for pipeline events."""
+
     def __init__(self) -> None:
         self._subscribers: list[Observer] = []
         self._lock = threading.Lock()

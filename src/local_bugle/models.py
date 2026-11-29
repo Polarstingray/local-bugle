@@ -73,11 +73,15 @@ class ArticleDecision(StrEnum):
 
 
 class ExportAttemptStatus(StrEnum):
+    """Result of one delivery attempt (``export_attempts.status``)."""
+
     SUCCESS = "success"
     FAILURE = "failure"
 
 
 class TriggerType(StrEnum):
+    """What started a run: the scheduler, or ``POST /runs`` (manual)."""
+
     SCHEDULED = "scheduled"
     MANUAL = "manual"
 
@@ -430,6 +434,8 @@ class Event:
 
 @dataclass(kw_only=True, slots=True)
 class RunStarted(Event):
+    """A run was created and is about to enter its first stage."""
+
     trigger_type: TriggerType = TriggerType.SCHEDULED
 
     def detail(self) -> str:
@@ -438,6 +444,8 @@ class RunStarted(Event):
 
 @dataclass(kw_only=True, slots=True)
 class StageAdvanced(Event):
+    """The run entered ``stage`` (its new state is already persisted)."""
+
     stage: PipelineStage
 
     def detail(self) -> str:
@@ -457,6 +465,8 @@ class InterestsDropped(Event):
 
 @dataclass(kw_only=True, slots=True)
 class ExportAttempted(Event):
+    """One delivery attempt to one destination finished (success or failure)."""
+
     paper_id: str
     destination_id: str
     attempt_number: int
@@ -485,6 +495,8 @@ class ExportExhausted(Event):
 
 @dataclass(kw_only=True, slots=True)
 class RunSucceeded(Event):
+    """The run finished; ``partial_failures`` lists destinations that were exhausted."""
+
     paper: Paper | None = None
     paper_link: str | None = None
     partial_failures: list[str] = field(default_factory=list)
@@ -500,6 +512,8 @@ class RunSucceeded(Event):
 
 @dataclass(kw_only=True, slots=True)
 class RunFailed(Event):
+    """The run ended in ``FAILED`` for ``reason`` (timeout, error, crash recovery, ...)."""
+
     reason: AbortReason
     message: str = ""
 

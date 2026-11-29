@@ -38,6 +38,8 @@ _GROUPED_TYPES = {"episode", "season", "track", "album"}
 
 
 class PlexSource(HttpInterestSource):
+    """Recently-watched and most-watched titles for one Plex account."""
+
     source_type = SourceType.PLEX
 
     def __init__(

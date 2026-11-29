@@ -40,6 +40,8 @@ def encode_header(value: str) -> str:
 
 
 class NtfyBackend(NotificationBackend):
+    """Publishes run notices to one ntfy topic (high priority for failures)."""
+
     def __init__(
         self,
         server_url: str,

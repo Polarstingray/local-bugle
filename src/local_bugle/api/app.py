@@ -77,18 +77,24 @@ class _Body(BaseModel):
 
 
 class InterestSourceIn(_Body):
+    """Request body for creating or replacing an interest source."""
+
     source_type: SourceType
     config: dict[str, Any] = Field(default_factory=dict)
     retention_days: int = Field(default=30, ge=1)
 
 
 class ExportDestinationIn(_Body):
+    """Request body for creating or replacing an export destination."""
+
     destination_type: DestinationType
     config: dict[str, Any] = Field(default_factory=dict)
     per_destination_retention_days: int | None = Field(default=None, ge=1)
 
 
 class EraseRequest(_Body):
+    """Request body for ``POST /erase``; ``confirm`` must equal the confirmation phrase."""
+
     confirm: str = ""
 
 
