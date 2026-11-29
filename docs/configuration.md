@@ -37,6 +37,8 @@ Do not set `LOCAL_BUGLE_LOG_LEVEL` in the environment. It is turned into an unkn
 | Key | Default | Notes |
 |-----|---------|-------|
 | `generation_interval` | `24` | Hours between scheduled runs. Accepts a number, `"6h"`, `"daily"` (24), `"bi-daily"`/`"bidaily"` (48) or `"weekly"` (168). |
+| `schedule_start` | `null` | Optional time of day, `"HH:MM"` in 24-hour time, that scheduled runs are aligned to. See [Scheduling](#scheduling). |
+| `timezone` | `"UTC"` | IANA time zone for `schedule_start`, for example `"America/Chicago"`. `/status` also reports the next run in this zone. |
 | `generation_timeout_minutes` | `120` | A run that takes longer is aborted as `failed / timeout` |
 | `paper_retention_days` | `30` | Papers older than this are moved into the archive at the end of a successful run. They are never deleted. |
 | `data_dir` | `data` | Deployment. The Docker image sets `/data`. |
@@ -44,6 +46,36 @@ Do not set `LOCAL_BUGLE_LOG_LEVEL` in the environment. It is turned into an unkn
 | `archive_dir` | `<data_dir>/archive` | Archive folder for expired papers. Editable through the API. |
 | `db_path` | `<data_dir>/local_bugle.db` | Deployment. SQLite database. |
 | `env_file` | none | Deployment. A `KEY=VALUE` secrets file (`#` comments, optional quotes and `export`). |
+
+### Scheduling
+
+Without `schedule_start`, the cadence floats. Each scheduled run comes
+`generation_interval` after the previous *scheduled* run, or after the daemon started if
+there hasn't been one yet. Manual runs don't count. That means restarting the daemon
+before the first scheduled run, or a stretch of downtime, moves the schedule.
+
+With `schedule_start`, runs land on the wall-clock grid
+`schedule_start + n × generation_interval` in `timezone`, and keep the interval:
+
+```sh
+curl -X PUT localhost:8420/settings -H 'content-type: application/json' \
+  -d '{"schedule_start": "06:30", "timezone": "America/Chicago", "generation_interval": "daily"}'
+```
+
+- **Daily:** every day at 06:30 local time, including across DST changes.
+- **`"bi-daily"` / `"weekly"`:** every 2nd or 7th day at 06:30. The first run is the
+  next 06:30 after the daemon starts, and later runs count from there.
+- **Shorter intervals** line up with the start time, so `6` with `06:30` gives 00:30,
+  06:30, 12:30 and 18:30.
+- **Allowed intervals:** with a start time set, the interval must divide a day (1, 2, 3,
+  4, 6, 8, 12 hours…) or be a whole number of days. Anything else is rejected with 422.
+- **Restarts and manual runs** don't move the grid.
+- **Downtime:** a run that came due while the daemon was down runs once when it starts
+  again, and the next one is back on the grid. If you set or change `schedule_start` on a
+  running daemon, a slot that is already past today is skipped, not run immediately.
+
+Check the result with `GET /status`, which shows `next_fire_at` (UTC) and
+`next_fire_at_local`.
 
 ## `budget`
 

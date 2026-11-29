@@ -238,6 +238,7 @@ class PaperGeneratorDaemon:
             self._interval,
             self._timeout,
             last_fire_provider=self._last_scheduled_start,
+            alignment_provider=lambda: self.settings.schedule_alignment(),
             clock=clock,
             max_sleep_seconds=max_sleep_seconds,
         )

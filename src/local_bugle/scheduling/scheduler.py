@@ -7,7 +7,9 @@ Scheduling is internal to the daemon (Req. §1, there is no external cron).
   every ``interval``. The interval is read again from settings every time the
   thread wakes up, so an interval changed through the API applies to the
   current wait without a restart. ``wake()`` makes it re-read the interval
-  immediately.
+  immediately. With an alignment (``settings.schedule_start`` + ``timezone``)
+  runs land on the wall-clock grid ``start + n * interval`` instead of floating
+  from the previous run; see :func:`aligned_next_fire`.
 * :class:`RunTimeoutMonitor` polls :meth:`GenerationScheduler.check_timeout`
   alongside the running pipeline (Scenario 4). Once the timeout is exceeded it
   cancels the run's :class:`CancelToken`. The pipeline checks the token between
@@ -24,13 +26,13 @@ from __future__ import annotations
 import logging
 import threading
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta, tzinfo
 from typing import Any, Protocol
 
 from local_bugle.models import AbortReason, ensure_utc, utcnow
 from local_bugle.scheduling.run import RunCancelled
 
-__all__ = ["CancelToken", "GenerationScheduler", "RunTimeoutMonitor"]
+__all__ = ["CancelToken", "GenerationScheduler", "RunTimeoutMonitor", "aligned_next_fire"]
 
 log = logging.getLogger(__name__)
 
@@ -124,6 +126,64 @@ def _as_timedelta(value: timedelta | float) -> timedelta:
     return value if isinstance(value, timedelta) else timedelta(seconds=float(value))
 
 
+#: A due slot this far in the past, while the daemon was already running, was
+#: not missed by downtime (e.g. the schedule was just edited) and is skipped.
+ALIGNED_SKIP_GRACE = timedelta(minutes=5)
+
+Alignment = tuple[time, tzinfo]
+
+
+def aligned_next_fire(
+    *,
+    interval: timedelta,
+    start: time,
+    tz: tzinfo,
+    last_fire: datetime | None,
+    started_at: datetime,
+    now: datetime,
+) -> datetime:
+    """Next run on the wall-clock grid ``start + n * interval`` in ``tz`` (UTC result).
+
+    Grid points are computed in local wall-clock time, so a daily 06:30 run stays
+    at 06:30 across DST changes. ``interval`` must divide a day or be a whole
+    number of days (validated in :class:`~local_bugle.config.Settings`).
+
+    * No previous scheduled run: the first grid point at or after ``started_at``.
+    * Otherwise: one interval after the grid point the previous run belonged to,
+      so a run that started late (catch-up after downtime) does not shift the
+      grid.
+    * A slot that came due while the daemon was down (before ``started_at``) is
+      returned as-is, so it fires immediately (catch-up). A slot that passed
+      while the daemon was running (the schedule was just changed) is skipped.
+    """
+    day = timedelta(days=1)
+    step = interval if interval < day else day
+
+    def local(t: datetime) -> datetime:
+        return ensure_utc(t).astimezone(tz).replace(tzinfo=None)
+
+    def to_utc(naive: datetime) -> datetime:
+        return ensure_utc(naive.replace(tzinfo=tz))
+
+    def floor(t: datetime) -> datetime:
+        """Latest grid point <= ``t``, as naive local time."""
+        lt = local(t)
+        base = datetime.combine(lt.date(), start)
+        if base > lt:
+            base -= day
+        return base + step * ((lt - base) // step)
+
+    def ceil(t: datetime) -> datetime:
+        lt = local(t)
+        f = floor(t)
+        return to_utc(f if f == lt else f + step)
+
+    nxt = ceil(started_at) if last_fire is None else to_utc(floor(last_fire) + interval)
+    if nxt >= ensure_utc(started_at) and nxt < ensure_utc(now) - ALIGNED_SKIP_GRACE:
+        nxt = ceil(now)
+    return nxt
+
+
 class GenerationScheduler:
     """Fires ``on_fire`` on a configurable interval from a background thread.
 
@@ -132,6 +192,9 @@ class GenerationScheduler:
     needed, which is how configuration edits take effect. ``last_fire_provider``
     (optional) returns when the previous run started, so a restart keeps the
     cadence. An overdue run fires as soon as the scheduler starts.
+    ``alignment_provider`` (optional) returns ``(local start time, tz)`` or
+    ``None``; when set, runs are aligned to that clock time (see
+    :func:`aligned_next_fire`).
     """
 
     def __init__(
@@ -141,6 +204,7 @@ class GenerationScheduler:
         timeout_provider: Callable[[], timedelta | float] | None = None,
         *,
         last_fire_provider: Callable[[], datetime | None] | None = None,
+        alignment_provider: Callable[[], Alignment | None] | None = None,
         clock: Callable[[], datetime] = utcnow,
         max_sleep_seconds: float = MAX_SLEEP_SECONDS,
         name: str = "local-bugle-scheduler",
@@ -149,6 +213,7 @@ class GenerationScheduler:
         self._interval_provider = interval_provider
         self._timeout_provider = timeout_provider
         self._last_fire_provider = last_fire_provider
+        self._alignment_provider = alignment_provider
         self._clock = clock
         self._max_sleep = max_sleep_seconds
         self._name = name
@@ -183,6 +248,17 @@ class GenerationScheduler:
         if anchor is None and self._last_fire_provider is not None:
             previous = self._last_fire_provider()
             anchor = ensure_utc(previous) if previous is not None else None
+        alignment = self._alignment_provider() if self._alignment_provider else None
+        if alignment is not None:
+            start, tz = alignment
+            return aligned_next_fire(
+                interval=self.interval,
+                start=start,
+                tz=tz,
+                last_fire=anchor,
+                started_at=self._started_at,
+                now=self._clock(),
+            )
         if anchor is None:
             anchor = self._started_at
         return anchor + self.interval

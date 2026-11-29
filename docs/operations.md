@@ -86,8 +86,8 @@ After `POST /erase` the row is gone, and the file/env values apply again.
 
 Settings are read again at the start of every run (NFR Configurability). The
 scheduler reads the interval again each time it wakes, at least once a minute, and
-immediately after `PUT /settings`. A changed interval therefore applies to the
-current wait.
+immediately after `PUT /settings`. A changed interval or `schedule_start` therefore
+applies to the current wait.
 
 ## Run lifecycle (State pattern, Fig. run-state)
 
