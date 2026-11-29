@@ -55,12 +55,22 @@ class BudgetSettings(_Section):
 
 
 class LLMSettings(_Section):
-    """LLM backend selection (Strategy). ``api_key_env`` names the secret's env var."""
+    """LLM backend selection (Strategy). ``*_env`` fields name a secret's env var.
 
-    backend: Literal["claude", "openai_compatible"] = "claude"
+    ``claude_code`` runs the local Claude Code CLI headlessly so a Claude
+    subscription (no API key) can be used; it authenticates with the token named
+    by ``oauth_token_env`` (from ``claude setup-token``) or, if that is unset, an
+    existing ``claude login`` session.
+    """
+
+    backend: Literal["claude", "claude_code", "openai_compatible"] = "claude"
     model: str = "claude-sonnet-5-5"
     base_url: str | None = None
     api_key_env: str | None = "ANTHROPIC_API_KEY"
+    #: ``claude_code`` only: the Claude Code executable (name on PATH or a path).
+    cli_path: str = "claude"
+    #: ``claude_code`` only: env var holding a ``claude setup-token`` OAuth token.
+    oauth_token_env: str | None = "CLAUDE_CODE_OAUTH_TOKEN"
     max_tokens: int = Field(default=1024, ge=1)
     timeout_seconds: float = Field(default=60.0, gt=0)
     #: Prices per million tokens, used to compute ``LLMResponse.cost_usd``.

@@ -23,8 +23,9 @@ The design is in [`docs/local-bugle-design.tex`](docs/local-bugle-design.tex).
   GPU, then an LLM judgment on the top candidates for each interest only.
 - **Partial-AI chapters**: one AI summary paragraph plus a short, attributed verbatim
   excerpt. The article is not rewritten wholesale.
-- **Swappable LLM backend**: Claude (Anthropic Messages API) or any OpenAI-compatible
-  endpoint, including local models.
+- **Swappable LLM backend**: Claude through the Anthropic Messages API (API key),
+  Claude through Claude Code with a **Claude subscription** (no API key needed), or any
+  OpenAI-compatible endpoint, including local models.
 - **Hard AI spend ceilings** per run and/or per rolling period. When a ceiling is hit,
   the remaining articles are skipped and you get a shorter paper. The run does not fail.
 - **Three export destinations**: Kavita, Calibre-Web and email (SMTP). Each destination
@@ -42,7 +43,7 @@ The design is in [`docs/local-bugle-design.tex`](docs/local-bugle-design.tex).
 ## Quickstart with Docker Compose
 
 ```sh
-cp .env.example .env          # add ANTHROPIC_API_KEY plus the secrets for the sources/destinations you use
+cp .env.example .env          # add ANTHROPIC_API_KEY (or CLAUDE_CODE_OAUTH_TOKEN, see below) plus the secrets for the sources/destinations you use
 mkdir -p data && sudo chown 10001:10001 data   # the container runs as uid 10001 and writes to ./data
 docker compose --profile searxng up -d         # the daemon plus a bundled SearXNG for search
 ```

@@ -12,6 +12,7 @@ from local_bugle.discovery.discoverer import (
 )
 from local_bugle.discovery.llm import (
     ClaudeBackend,
+    ClaudeCodeBackend,
     LLMBackend,
     LLMBackendError,
     OpenAICompatibleBackend,
@@ -40,6 +41,7 @@ __all__ = [
     "BraveSearchProvider",
     "BudgetExhausted",
     "ClaudeBackend",
+    "ClaudeCodeBackend",
     "DiscoveryCancelled",
     "Embedder",
     "HashingEmbedder",

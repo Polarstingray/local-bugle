@@ -31,9 +31,38 @@ ANTHROPIC_API_KEY=... .venv/bin/local-bugle --data-dir ./data [--config bugle.to
 .venv/bin/local-bugle --check-config     # print the merged configuration and exit
 ```
 
+Using a Claude subscription instead of an API key? Install Claude Code, then run
+`claude login` (or set `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`). Start
+the daemon with `LOCAL_BUGLE_LLM__BACKEND=claude_code`. See
+[configuration](configuration.md#using-a-claude-subscription-claude-code).
+
 The daemon runs in the foreground until SIGINT or SIGTERM. It then stops
 gracefully: the scheduler stops firing, and a run that is in progress may finish
 or hit its timeout.
+
+## Claude Code (subscription) backend
+
+By default the image does not include the Claude Code CLI, which needs Node.js. Build it
+in when you want `llm.backend = "claude_code"`:
+
+```sh
+docker compose build --build-arg INSTALL_CLAUDE_CODE=true
+# optionally pin a version: --build-arg CLAUDE_CODE_VERSION=2.1.332
+```
+
+You can also uncomment the `args:` block in `docker-compose.yml`. Then authenticate it
+in one of two ways:
+
+- **Token (recommended):** run `claude setup-token` on any machine where you are logged
+  in, put the token in `.env` as `CLAUDE_CODE_OAUTH_TOKEN=...`, and set
+  `LOCAL_BUGLE_LLM__BACKEND=claude_code`.
+- **Interactive login:** run `docker compose exec -it local-bugle claude login`. The
+  `bugle` user's home is `/data`, so the credentials are kept on the volume in
+  `/data/.claude`. Treat that directory as a secret.
+
+If the CLI is missing, the run fails with `configuration error: ... Claude Code CLI
+'claude' not found on PATH`. An expired or invalid token shows up in the log as an LLM
+backend error, for example `401 Invalid bearer token`.
 
 ## Configuration model
 

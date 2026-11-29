@@ -7,7 +7,12 @@
 # Configuration API / OpenAPI UI: http://<host>:8420/docs
 services:
   local-bugle:
-    build: .
+    build:
+      context: .
+      # Uncomment to bundle the Claude Code CLI for LOCAL_BUGLE_LLM__BACKEND=claude_code
+      # (Claude subscription instead of an API key; set CLAUDE_CODE_OAUTH_TOKEN in .env).
+      # args:
+      #   INSTALL_CLAUDE_CODE: "true"
     image: local-bugle:latest
     container_name: local-bugle
     restart: unless-stopped
@@ -20,6 +25,9 @@ services:
       # Default search backend: the bundled SearXNG service below.
       LOCAL_BUGLE_SEARCH__PROVIDER: ${LOCAL_BUGLE_SEARCH__PROVIDER:-searxng}
       LOCAL_BUGLE_SEARCH__BASE_URL: ${LOCAL_BUGLE_SEARCH__BASE_URL:-http://searxng:8080}
+      # LLM backend: "claude" (API key), "claude_code" (subscription) or "openai_compatible".
+      # LOCAL_BUGLE_LLM__BACKEND: claude_code
+      # LOCAL_BUGLE_LLM__TIMEOUT_SECONDS: "120"
     volumes:
       - ./data:/data
       # Optional: a static interest file (configure a "file" source with path /config/topics.txt)

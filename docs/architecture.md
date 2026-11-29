@@ -68,6 +68,7 @@ All paths are relative to `src/local_bugle/`.
 | `AIBudgetTracker` | `discovery/budget.py` → `AIBudgetTracker`, `BudgetExhausted` |
 | `LLMBackend` | `discovery/llm.py` → `LLMBackend`, `build_llm_backend` |
 | `ClaudeBackend` | `discovery/llm.py` |
+| `ClaudeCodeBackend` (Claude subscription via the Claude Code CLI) | `discovery/llm.py` |
 | `OpenAICompatibleBackend` | `discovery/llm.py` |
 | `ChapterComposer` | `composition/composer.py` → `ChapterComposer` |
 | `CompositionPolicy` | `config.py` → `CompositionPolicy` (the `composition` settings section), re-exported with its helper functions from `composition/policy.py` |

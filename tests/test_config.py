@@ -152,3 +152,11 @@ def test_helpers():
         "c": "2",
     }
     assert deep_merge({"a": {"b": 1, "c": 2}}, {"a": {"c": 3}}) == {"a": {"b": 1, "c": 3}}
+
+
+def test_llm_claude_code_settings():
+    s = Settings(llm={"backend": "claude_code", "cli_path": "/opt/claude", "oauth_token_env": "T"})
+    assert s.llm.backend == "claude_code" and s.llm.cli_path == "/opt/claude"
+    assert Settings().llm.oauth_token_env == "CLAUDE_CODE_OAUTH_TOKEN"
+    with pytest.raises(ValueError):  # pydantic ValidationError
+        Settings(llm={"backend": "claude-code"})

@@ -59,14 +59,49 @@ Reaching either ceiling skips the remaining articles. It never fails the run.
 
 | Key | Default | Notes |
 |-----|---------|-------|
-| `backend` | `"claude"` | `"claude"` or `"openai_compatible"` |
+| `backend` | `"claude"` | `"claude"` (Anthropic API key), `"claude_code"` (Claude subscription through the Claude Code CLI, see below) or `"openai_compatible"` |
 | `model` | `"claude-sonnet-5-5"` | |
 | `base_url` | `null` | Claude: optional override of the Anthropic API URL. OpenAI-compatible: **required**, the URL that `/chat/completions` is appended to. |
-| `api_key_env` | `"ANTHROPIC_API_KEY"` | Name of the env var that holds the key. Required for Claude, optional for OpenAI-compatible. |
+| `api_key_env` | `"ANTHROPIC_API_KEY"` | Name of the env var that holds the key. Required for Claude, optional for OpenAI-compatible, ignored for Claude Code. |
+| `cli_path` | `"claude"` | Claude Code only: the CLI executable, as a name on `PATH` or a full path |
+| `oauth_token_env` | `"CLAUDE_CODE_OAUTH_TOKEN"` | Claude Code only: name of the env var that holds a `claude setup-token` token. Optional. |
 | `max_tokens` | `1024` | |
 | `timeout_seconds` | `60` | |
-| `input_cost_per_mtok` | `3.0` | USD per million input tokens, used for the cost ledger and budgets |
-| `output_cost_per_mtok` | `15.0` | USD per million output tokens |
+| `input_cost_per_mtok` | `3.0` | USD per million input tokens, used for the cost ledger and budgets. Not used by Claude Code. |
+| `output_cost_per_mtok` | `15.0` | USD per million output tokens. Not used by Claude Code. |
+
+### Using a Claude subscription (Claude Code)
+
+Claude Pro/Max subscriptions don't include API keys. With `backend = "claude_code"`,
+Local Bugle runs the installed [Claude Code](https://docs.claude.com/en/docs/claude-code)
+CLI headlessly (`claude -p`) instead of calling the API.
+
+1. Install the CLI where the daemon runs. On a host that means `claude` on `PATH`. For
+   Docker, see [operations](operations.md#claude-code-subscription-backend).
+2. Authenticate it. Pick one:
+   - **Token (recommended for servers):** run `claude setup-token` and put the result in
+     `CLAUDE_CODE_OAUTH_TOKEN`, or in whatever variable `oauth_token_env` names.
+   - **Login:** run `claude login` once as the user the daemon runs as. It is used
+     whenever the token variable is unset.
+3. Set `llm.backend = "claude_code"`. `model` takes a full model id or an alias such as
+   `sonnet`. Raise `timeout_seconds` to at least `120`, since CLI startup adds a few
+   seconds to each call.
+
+Each call is an isolated, single-turn session:
+- no tools, MCP servers, settings files, `CLAUDE.md` or saved session
+- a neutral system prompt in place of Claude Code's default, which would include
+  host details
+- the prompt is passed on stdin
+
+`ANTHROPIC_API_KEY` is removed from the CLI's environment, so usage always counts
+against the subscription. `max_tokens` is applied through `CLAUDE_CODE_MAX_OUTPUT_TOKENS`.
+
+**Cost and budgets.** The cost recorded for each call is Claude Code's own
+`total_cost_usd`. That is what the call would cost on the API, not an amount you're
+billed. `budget.per_run_usd` / `per_period_usd` still apply to it, so they work as a
+usage throttle that protects your subscription limits. If you hit a subscription usage
+limit, the call fails like any other backend error, and the run continues without the
+LLM where it can.
 
 ## `search`
 
@@ -132,6 +167,7 @@ it.
 | Variable | Used by | Referenced from |
 |----------|---------|-----------------|
 | `ANTHROPIC_API_KEY` | Claude backend | `llm.api_key_env` (default) |
+| `CLAUDE_CODE_OAUTH_TOKEN` | Claude Code backend (optional) | `llm.oauth_token_env` (default) |
 | `OPENAI_API_KEY` | OpenAI-compatible backend, if it needs a key | `llm.api_key_env` |
 | `BRAVE_SEARCH_API_KEY` | Brave Search | `search.api_key_env`, or the fallback when it is unset |
 | `PLEX_TOKEN` | Plex source | `token_env` |

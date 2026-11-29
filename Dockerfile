@@ -8,6 +8,20 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# Optional: bundle the Claude Code CLI for the "claude_code" LLM backend (Claude
+# subscription auth instead of an API key). Off by default to keep the image slim:
+#   docker build --build-arg INSTALL_CLAUDE_CODE=true .
+ARG INSTALL_CLAUDE_CODE=false
+ARG CLAUDE_CODE_VERSION=latest
+RUN if [ "$INSTALL_CLAUDE_CODE" = "true" ]; then \
+        apt-get update \
+        && apt-get install -y --no-install-recommends nodejs npm ca-certificates \
+        && npm install -g --omit=dev "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
+        && npm cache clean --force \
+        && rm -rf /var/lib/apt/lists/* \
+        && claude --version; \
+    fi
+
 # Install dependencies first for better layer caching, then the package itself.
 COPY pyproject.toml README.md ./
 COPY src ./src
