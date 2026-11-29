@@ -13,11 +13,14 @@ WORKDIR /app
 #   docker build --build-arg INSTALL_CLAUDE_CODE=true .
 ARG INSTALL_CLAUDE_CODE=false
 ARG CLAUDE_CODE_VERSION=latest
+# Uses the standalone native build (no Node.js), copied onto PATH for all users.
 RUN if [ "$INSTALL_CLAUDE_CODE" = "true" ]; then \
         apt-get update \
-        && apt-get install -y --no-install-recommends nodejs npm ca-certificates \
-        && npm install -g --omit=dev "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
-        && npm cache clean --force \
+        && apt-get install -y --no-install-recommends curl ca-certificates \
+        && curl -fsSL https://claude.ai/install.sh | bash -s "${CLAUDE_CODE_VERSION}" \
+        && cp -L /root/.local/bin/claude /usr/local/bin/claude \
+        && rm -rf /root/.local/share/claude /root/.local/bin/claude /root/.cache \
+        && apt-get purge -y curl && apt-get autoremove -y \
         && rm -rf /var/lib/apt/lists/* \
         && claude --version; \
     fi

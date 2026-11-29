@@ -33,7 +33,8 @@ ANTHROPIC_API_KEY=... .venv/bin/local-bugle --data-dir ./data [--config bugle.to
 
 Using a Claude subscription instead of an API key? Install Claude Code, then run
 `claude login` (or set `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`). Start
-the daemon with `LOCAL_BUGLE_LLM__BACKEND=claude_code`. See
+the daemon with `LOCAL_BUGLE_LLM__BACKEND=claude_code`. That only applies on first start;
+after that, change it with `PUT /settings`. See
 [configuration](configuration.md#using-a-claude-subscription-claude-code).
 
 The daemon runs in the foreground until SIGINT or SIGTERM. It then stops
@@ -46,7 +47,7 @@ By default the image does not include the Claude Code CLI, which needs Node.js. 
 in when you want `llm.backend = "claude_code"`:
 
 ```sh
-docker compose build --build-arg INSTALL_CLAUDE_CODE=true
+docker compose build --build-arg INSTALL_CLAUDE_CODE=true   # native CLI build, ~400 MB extra
 # optionally pin a version: --build-arg CLAUDE_CODE_VERSION=2.1.332
 ```
 
@@ -55,7 +56,12 @@ in one of two ways:
 
 - **Token (recommended):** run `claude setup-token` on any machine where you are logged
   in, put the token in `.env` as `CLAUDE_CODE_OAUTH_TOKEN=...`, and set
-  `LOCAL_BUGLE_LLM__BACKEND=claude_code`.
+  `LOCAL_BUGLE_LLM__BACKEND=claude_code`. On a data directory that already exists, set
+  the backend with `PUT /settings` instead (see configuration.md). Env vars only seed
+  the settings on first start.
+- After you change `.env`, recreate the container (`docker-compose up -d`). With the
+  legacy `docker-compose` 1.29 on newer Docker engines, recreating fails with
+  `KeyError: 'ContainerConfig'`. Run `docker-compose down` first.
 - **Interactive login:** run `docker compose exec -it local-bugle claude login`. The
   `bugle` user's home is `/data`, so the credentials are kept on the volume in
   `/data/.claude`. Treat that directory as a secret.

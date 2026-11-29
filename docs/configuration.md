@@ -83,9 +83,19 @@ CLI headlessly (`claude -p`) instead of calling the API.
      `CLAUDE_CODE_OAUTH_TOKEN`, or in whatever variable `oauth_token_env` names.
    - **Login:** run `claude login` once as the user the daemon runs as. It is used
      whenever the token variable is unset.
-3. Set `llm.backend = "claude_code"`. `model` takes a full model id or an alias such as
+3. Set `llm.backend = "claude_code"` (see the note below for existing installs). `model` takes a full model id or an alias such as
    `sonnet`. Raise `timeout_seconds` to at least `120`, since CLI startup adds a few
    seconds to each call.
+
+Environment variables and the config file only **seed** the settings on the daemon's
+first start. After that, the settings stored in the database win. On an existing data
+directory, switch backends through the API instead:
+
+```sh
+curl -s localhost:8420/settings \
+  | python3 -c 'import sys,json; s=json.load(sys.stdin); s["llm"].update(backend="claude_code", timeout_seconds=120); print(json.dumps(s))' \
+  | curl -s -X PUT localhost:8420/settings -H 'content-type: application/json' --data @-
+```
 
 Each call is an isolated, single-turn session:
 - no tools, MCP servers, settings files, `CLAUDE.md` or saved session

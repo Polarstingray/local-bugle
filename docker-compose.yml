@@ -26,6 +26,7 @@ services:
       LOCAL_BUGLE_SEARCH__PROVIDER: ${LOCAL_BUGLE_SEARCH__PROVIDER:-searxng}
       LOCAL_BUGLE_SEARCH__BASE_URL: ${LOCAL_BUGLE_SEARCH__BASE_URL:-http://searxng:8080}
       # LLM backend: "claude" (API key), "claude_code" (subscription) or "openai_compatible".
+      # Only seeds the DB on first start; afterwards change it with PUT /settings.
       # LOCAL_BUGLE_LLM__BACKEND: claude_code
       # LOCAL_BUGLE_LLM__TIMEOUT_SECONDS: "120"
     volumes:
