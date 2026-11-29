@@ -1,0 +1,51 @@
+# The Local Bugle stack.
+#
+#   cp .env.example .env    # fill in the secrets you use
+#   docker compose up -d                          # daemon only (e.g. with Brave Search)
+#   docker compose --profile searxng up -d        # daemon + self-hosted SearXNG
+#
+# Configuration API / OpenAPI UI: http://<host>:8420/docs
+services:
+  local-bugle:
+    build:
+      context: .
+      # Uncomment to bundle the Claude Code CLI for LOCAL_BUGLE_LLM__BACKEND=claude_code
+      # (Claude subscription instead of an API key; set CLAUDE_CODE_OAUTH_TOKEN in .env).
+      # args:
+      #   INSTALL_CLAUDE_CODE: "true"
+    image: local-bugle:latest
+    container_name: local-bugle
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      LOCAL_BUGLE_DATA_DIR: /data
+      LOCAL_BUGLE_API__HOST: 0.0.0.0
+      LOCAL_BUGLE_API__PORT: "8420"
+      # Default search backend: the bundled SearXNG service below.
+      LOCAL_BUGLE_SEARCH__PROVIDER: ${LOCAL_BUGLE_SEARCH__PROVIDER:-searxng}
+      LOCAL_BUGLE_SEARCH__BASE_URL: ${LOCAL_BUGLE_SEARCH__BASE_URL:-http://searxng:8080}
+      # LLM backend: "claude" (API key), "claude_code" (subscription) or "openai_compatible".
+      # Only seeds the DB on first start; afterwards change it with PUT /settings.
+      # LOCAL_BUGLE_LLM__BACKEND: claude_code
+      # LOCAL_BUGLE_LLM__TIMEOUT_SECONDS: "120"
+    volumes:
+      - ./data:/data
+      # Optional: a static interest file (configure a "file" source with path /config/topics.txt)
+      # - ./topics.txt:/config/topics.txt:ro
+    ports:
+      # Bound to localhost by default; change to "8420:8420" to expose it on your LAN.
+      - "127.0.0.1:8420:8420"
+
+  # Optional self-hosted search provider (enable with `--profile searxng`).
+  searxng:
+    image: searxng/searxng:latest
+    container_name: local-bugle-searxng
+    restart: unless-stopped
+    profiles: ["searxng"]
+    environment:
+      SEARXNG_BASE_URL: http://searxng:8080/
+      SEARXNG_SECRET: ${SEARXNG_SECRET:-change-me}
+    volumes:
+      - ./deploy/searxng/settings.yml:/etc/searxng/settings.yml:ro
+    # Not published: only the local-bugle container talks to it.

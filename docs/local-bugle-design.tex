@@ -628,10 +628,11 @@ instance (no per-query API cost) and the Brave Search API as a hosted swap-in
 \subsubsection{LLM Backend Interface}
 An abstract \texttt{LLMBackend.complete(prompt: str, max\_tokens: int) ->
 LLMResponse} interface (Strategy pattern) is used identically by the Relevance
-Engine and the Chapter Composer. Concrete backends: Claude via API (including
-Claude Code) and any OpenAI-API-compatible endpoint, which also covers a
-self-hosted/local model with no separate integration path needed (Req.\ \S3.6,
-\S9, \S13).
+Engine and the Chapter Composer. Concrete backends: Claude via the API, Claude
+via Claude Code (the headless CLI, authenticated with a Claude subscription
+account so that users without an API key can use Claude), and any
+OpenAI-API-compatible endpoint, which also covers a self-hosted/local model
+with no separate integration path needed (Req.\ \S3.6, \S9, \S13).
 
 \subsubsection{Export Destination Interface}
 An abstract \texttt{ExportDestination.deliver(paper: Paper) -> DeliveryResult}
@@ -946,7 +947,13 @@ already composed.
 
 \subsubsection{Class: LLMBackend (abstract Strategy) and subclasses}
 \texttt{complete(prompt: str, max\_tokens: int) -> LLMResponse}.
-\texttt{ClaudeBackend} calls the Claude API (including Claude Code);
+\texttt{ClaudeBackend} calls the Claude API with an API key;
+\texttt{ClaudeCodeBackend} runs the Claude Code CLI headlessly as one isolated,
+single-turn, tool-less session per call, authenticated with a Claude
+subscription (an OAuth token from \texttt{claude setup-token} or an existing
+\texttt{claude login}), with its default system prompt replaced so that no host
+metadata reaches the model (Req.\ \S5); its reported API-equivalent cost is
+recorded against the AI budget;
 \texttt{OpenAICompatibleBackend} calls any OpenAI-API-compatible endpoint,
 covering a self-hosted/local model with no separate integration path
 (Req.\ \S3.6, \S13).
