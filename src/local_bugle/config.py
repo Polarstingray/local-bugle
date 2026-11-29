@@ -94,6 +94,9 @@ class CompositionPolicy(_Section):
     summary_max_tokens: int = Field(default=300, ge=1)
     excerpt_max_sentences: int = Field(default=2, ge=0)
     excerpt_max_chars: int = Field(default=400, ge=0)
+    #: Fraction of a chapter's text budget given to the AI summary (the rest is
+    #: verbatim excerpt). 0.75 => excerpt budget = 1/3 of the summary budget.
+    summary_ratio: float = Field(default=0.75, gt=0, le=1)
 
 
 class NtfySettings(_Section):
