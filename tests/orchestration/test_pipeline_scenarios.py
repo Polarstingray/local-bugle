@@ -127,6 +127,23 @@ def test_no_destinations_succeeds_and_notes_it(store, bus, recorder, settings, t
     assert any("no export destinations" in e.message for e in recorder.of("StageNote"))
 
 
+def test_misconfigured_destination_is_reported_not_silent(store, bus, recorder, settings, tmp_path):
+    factory = FakeFactory(store, bus, tmp_path / "papers", destinations=[])
+    pipeline = GenerationPipeline(store, bus)
+    token = CancelToken()
+    run = ManagedRun.create(store)
+    components = factory(settings, run.run_id, token)
+    components.build_errors = {
+        "export destination d1": "email secret environment variable 'SMTP_PASSWORD' is not set"
+    }
+    outcome = pipeline.execute(run, components, token)
+
+    assert outcome.succeeded and outcome.partial_failures == ["d1"]
+    notes = [e.message for e in recorder.of("StageNote")]
+    assert not any("no export destinations configured" in n for n in notes)
+    assert any("1 export destination(s) skipped" in n and "d1" in n for n in notes)
+
+
 def test_unexpected_stage_error_fails_with_error(store, bus, recorder, settings, tmp_path):
     factory = FakeFactory(store, bus, tmp_path / "papers")
 

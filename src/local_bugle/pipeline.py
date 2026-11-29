@@ -381,7 +381,21 @@ class GenerationPipeline:
 
     def _export(self, ctx: RunContext) -> None:
         assert ctx.paper is not None
-        if not ctx.components.destinations:
+        # Destinations that could not be built (e.g. a missing secret env var) are
+        # skipped; report them as failed deliveries rather than as "none configured".
+        prefix = "export destination "
+        skipped = [
+            key[len(prefix) :] for key in ctx.components.build_errors if key.startswith(prefix)
+        ]
+        if skipped:
+            self._note(
+                ctx,
+                PipelineStage.EXPORT,
+                f"{len(skipped)} export destination(s) skipped because of configuration"
+                f" errors (see the poll-stage notes): {', '.join(skipped)}",
+            )
+            ctx.partial_failures.extend(skipped)
+        elif not ctx.components.destinations:
             self._note(ctx, PipelineStage.EXPORT, "no export destinations configured")
         report = ctx.components.export_manager.deliver_all(ctx.paper)
         ctx.token.raise_if_cancelled()
