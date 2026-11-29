@@ -24,3 +24,47 @@ def test_version(capsys):
     with pytest.raises(SystemExit) as exc:
         main(["--version"])
     assert exc.value.code == 0
+
+
+def test_data_dir_flag_overrides_config(tmp_path, capsys):
+    assert main(["--data-dir", str(tmp_path / "d"), "--check-config"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["data_dir"] == str(tmp_path / "d")
+    assert out["db_path"] == str(tmp_path / "d" / "local_bugle.db")
+
+
+def test_main_builds_and_runs_daemon(tmp_path, monkeypatch):
+    import local_bugle.daemon as daemon_mod
+
+    calls = {}
+
+    class FakeDaemon:
+        def start(self, *, serve_api, block):
+            calls["start"] = (serve_api, block)
+
+        def close(self):
+            calls["closed"] = True
+
+    def fake_build(settings, environ=None):
+        calls["data_dir"] = settings.data_dir
+        return FakeDaemon()
+
+    monkeypatch.setattr(daemon_mod, "build_daemon", fake_build)
+    assert main(["--data-dir", str(tmp_path / "x")]) == 0
+    assert calls == {"data_dir": tmp_path / "x", "start": (True, True), "closed": True}
+
+
+def test_build_daemon_smoke(tmp_path):
+    from local_bugle.config import Settings
+    from local_bugle.daemon import build_daemon
+
+    daemon = build_daemon(Settings(data_dir=tmp_path / "data"))
+    try:
+        daemon.start(serve_api=False)
+        assert daemon.scheduler.running
+        assert (tmp_path / "data" / "local_bugle.db").exists()
+        assert daemon.store.load_settings() is not None
+    finally:
+        daemon.close()
+    assert any("DaemonStarted" in line for line in (tmp_path / "data/logs/local-bugle.log")
+               .read_text().splitlines())  # fmt: skip

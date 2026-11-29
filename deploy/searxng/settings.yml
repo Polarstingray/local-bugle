@@ -1,0 +1,13 @@
+# Minimal SearXNG settings for The Local Bugle: enables the JSON API that
+# SearxngProvider calls (GET /search?format=json&categories=news).
+use_default_settings: true
+server:
+  # Overridden by the SEARXNG_SECRET environment variable.
+  secret_key: "change-me"
+  limiter: false
+  image_proxy: false
+search:
+  safe_search: 0
+  formats:
+    - html
+    - json

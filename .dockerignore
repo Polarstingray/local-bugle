@@ -1,0 +1,15 @@
+.git
+.venv
+venv
+data
+**/__pycache__
+*.pyc
+.pytest_cache
+.ruff_cache
+.coverage
+htmlcov
+.env
+*.env
+.claude-orch
+docs
+tests
